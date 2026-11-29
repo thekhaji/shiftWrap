@@ -10,6 +10,7 @@ export interface Branch {
     express?: ExpressType;                // this branch is Taksim Express or Troy Express
     expressGroupId?: number;              // Express branch only: the group that receives the orders
     expressSupplierIds?: Types.ObjectId[];   // the Express branches this branch may order products from (one or both)
+    vegRemindedFor?: Date;        // the delivery morning the order reminder was already sent for
     vegetableDriverId?: Types.ObjectId;   // the vegetable driver (a member) who receives this branch's vegetable orders
     guest?: boolean;              // a restaurant that is not ours: it only orders from Express
     guestProductIds?: Types.ObjectId[];   // guest only: the Express products it may order

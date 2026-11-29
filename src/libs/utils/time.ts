@@ -20,3 +20,39 @@ export function shiftMinutes(checkIn: Date | string | number, checkOut: Date | s
 export function formatHours(minutes: number): string {
     return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
 }
+
+// a real instant as Seoul wall-clock "HH:MM"
+export function seoulClock(at: Date | string | number): string {
+    const d = new Date(new Date(at).getTime() + SEOUL_OFFSET_MS);
+    return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+}
+
+// The vegetable driver goes to the market at midnight and delivers in the morning. Vegetables can be ordered from 12:00
+// until 00:00 (the whole minute 00:00 still counts), always for the next morning; from 00:01 the window is closed until noon.
+export const VEG_ORDER_OPENS_HOUR = 12;
+export const VEG_REMINDER = { hour: 22, minute: 30 };   // managers are reminded from 22:30 if nothing was ordered yet
+
+const isMidnightMinute = (now: Date) => now.getUTCHours() === 0 && now.getUTCMinutes() === 0;
+
+export function vegetableOrdersOpen(now: Date = nowInSeoul()): boolean {
+    return now.getUTCHours() >= VEG_ORDER_OPENS_HOUR || isMidnightMinute(now);
+}
+
+// the morning (a Seoul calendar day, stored as midnight UTC like every day in the bot) an order placed now is delivered on:
+// tomorrow's, except at 00:00 itself, the last minute of the window that opened at noon the day before
+export function vegetableDeliveryDate(now: Date = nowInSeoul()): Date {
+    const base = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    return new Date(isMidnightMinute(now) ? base : base + 86_400_000);
+}
+
+// from 22:30 until midnight: the time to remind a branch that has not ordered
+export function inVegetableReminderWindow(now: Date = nowInSeoul()): boolean {
+    const h = now.getUTCHours();
+    return h === VEG_REMINDER.hour ? now.getUTCMinutes() >= VEG_REMINDER.minute : h > VEG_REMINDER.hour;
+}
+
+// the real instant at which today (Seoul calendar day) began
+export function startOfSeoulDay(): Date {
+    const d = nowInSeoul();
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - SEOUL_OFFSET_MS);
+}

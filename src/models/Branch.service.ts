@@ -61,6 +61,22 @@ class BranchService {
         return branches.map(b => b.toObject() as Branch);
     }
 
+    // branches whose vegetable orders go to a driver: the ones that can be reminded to order
+    async getBranchesWithVegDriver(): Promise<Branch[]> {
+        const branches = await this.branchModel.find({ vegetableDriverId: { $exists: true }, guest: { $ne: true } });
+        return branches.map(b => b.toObject() as Branch);
+    }
+
+    // true only for the call that gets to remind this branch for this morning
+    async claimVegReminder(branchId: Types.ObjectId, deliveryDate: Date): Promise<boolean> {
+        const res = await this.branchModel.updateOne({ _id: branchId, vegRemindedFor: { $ne: deliveryDate } }, { $set: { vegRemindedFor: deliveryDate } });
+        return res.modifiedCount > 0;
+    }
+
+    async releaseVegReminder(branchId: Types.ObjectId): Promise<void> {
+        await this.branchModel.updateOne({ _id: branchId }, { $unset: { vegRemindedFor: '' } });
+    }
+
     // a driver was removed: their branches have no vegetable driver any more
     async clearVegDriver(driverId: Types.ObjectId): Promise<void> {
         await this.branchModel.updateMany({ vegetableDriverId: driverId }, { $unset: { vegetableDriverId: '' } });

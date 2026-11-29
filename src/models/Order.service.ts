@@ -1,9 +1,10 @@
 import { Types } from 'mongoose';
 import OrderModel from '../schema/Order.model';
-import { Order } from '../libs/types/order';
+import { Order, OrderItem, VegetableAddition } from '../libs/types/order';
 import { Product } from '../libs/types/product';
 import { OrderStatus } from '../libs/enums/order.enum';
 import Errors, { HttpCode, Message } from '../libs/Errors';
+import { vegetableDeliveryDate } from '../libs/utils/time';
 
 export const MAX_ORDER_QTY = 9999;
 
@@ -61,23 +62,47 @@ class OrderService {
     }
 
     // DRAFT -> one ORDER per product, so the boss can mark each product separately.
-    // The basket is consumed; returns [] if it was empty or already submitted.
-    // `vegetableIds`: the products that go to the vegetable driver; together they become ONE order (vegetable: true)
-    async submitDraft(draftId: Types.ObjectId, vegetableIds: Set<string> = new Set()): Promise<Order[]> {
+    // The basket is consumed; returns nothing if it was empty or already submitted.
+    // `vegetableIds`: the products that go to the vegetable driver; together they become ONE order (vegetable: true).
+    // `appendVegetables`: today's vegetable order already exists, so they are returned (not stored) to be added to it.
+    async submitDraft(draftId: Types.ObjectId, vegetableIds: Set<string> = new Set(), appendVegetables = false): Promise<{ orders: Order[]; vegItems: OrderItem[] }> {
         const draft = await this.orderModel.findOneAndDelete({
             _id: draftId,
             status: OrderStatus.DRAFT,
             'items.0': { $exists: true },
         }).lean<Order>();
-        if (!draft) return [];
+        if (!draft) return { orders: [], vegItems: [] };
 
         const veg = draft.items.filter(i => vegetableIds.has(i.productId.toString()));
         const rest = draft.items.filter(i => !vegetableIds.has(i.productId.toString()));
         const docs = await this.orderModel.insertMany([
             ...rest.map(item => ({ branchId: draft.branchId, requestedBy: draft.requestedBy, status: OrderStatus.ORDER, items: [item] })),
-            ...(veg.length ? [{ branchId: draft.branchId, requestedBy: draft.requestedBy, status: OrderStatus.ORDER, vegetable: true, items: veg }] : []),
+            ...(veg.length && !appendVegetables ? [{ branchId: draft.branchId, requestedBy: draft.requestedBy, status: OrderStatus.ORDER, vegetable: true, deliveryDate: vegetableDeliveryDate(), items: veg }] : []),
         ]);
-        return docs.map(d => d.toObject() as Order);
+        return { orders: docs.map(d => d.toObject() as Order), vegItems: appendVegetables ? veg : [] };
+    }
+
+    // the vegetable order of a branch for one morning that already reached its driver
+    async getVegetableOrder(branchId: Types.ObjectId, deliveryDate: Date): Promise<Order | null> {
+        return this.orderModel
+            .findOne({ branchId, vegetable: true, status: OrderStatus.ORDERED, deliveryDate })
+            .sort({ createdAt: -1 })
+            .lean<Order>();
+    }
+
+    async addVegetableAddition(orderId: Types.ObjectId, addition: VegetableAddition): Promise<Order | null> {
+        return this.orderModel.findOneAndUpdate({ _id: orderId, vegetable: true }, { $push: { additions: addition } }, { new: true }).lean<Order>();
+    }
+
+    async removeVegetableAddition(orderId: Types.ObjectId, additionId: Types.ObjectId): Promise<void> {
+        await this.orderModel.updateOne({ _id: orderId }, { $pull: { additions: { _id: additionId } } });
+    }
+
+    // sending failed: put these products back in the basket
+    async restoreItems(memberId: Types.ObjectId, branchId: Types.ObjectId, items: OrderItem[]): Promise<void> {
+        if (items.length === 0) return;
+        const draft = await this.getOrCreateDraft(memberId, branchId);
+        await this.orderModel.updateOne({ _id: draft._id }, { $push: { items: { $each: items } } });
     }
 
     // posting to the group failed: drop these orders and put their products back in the basket
@@ -114,8 +139,8 @@ class OrderService {
     }
 
     // a vegetable order reached the driver: it is done, there is no group message to follow
-    async markVegetableSent(orderId: Types.ObjectId, driverId: Types.ObjectId): Promise<void> {
-        await this.orderModel.updateOne({ _id: orderId, status: OrderStatus.ORDER }, { status: OrderStatus.ORDERED, driverId });
+    async markVegetableSent(orderId: Types.ObjectId, driverId: Types.ObjectId, driverMessageId: number): Promise<void> {
+        await this.orderModel.updateOne({ _id: orderId, status: OrderStatus.ORDER }, { status: OrderStatus.ORDERED, driverId, driverMessageId });
     }
 
     // cancel a new order (before anyone marked it ordered); null = it already moved on or was cancelled

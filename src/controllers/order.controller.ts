@@ -8,11 +8,13 @@ import OrderService, { MAX_ORDER_QTY } from '../models/Order.service';
 import { ProductCategory } from '../libs/enums/product.enum';
 import { MemberStatus, MemberType } from '../libs/enums/member.enum';
 import { DEFAULT_LANG, allLabels, allMenuLabels, t } from '../libs/i18n';
-import { Order } from '../libs/types/order';
+import { Order, OrderItem } from '../libs/types/order';
 import { OrderStatus } from '../libs/enums/order.enum';
 import { sendProductPhoto } from '../libs/utils/productPhoto';
+import { inVegetableReminderWindow, nowInSeoul, vegetableDeliveryDate, vegetableOrdersOpen } from '../libs/utils/time';
+import { dayLabel } from '../views/express.views';
 import { hasManagerPermission, isAdmin, isAssistant, isBossOrAdmin, isManagerOf } from '../libs/utils/permission';
-import { productCardView, orderCategoryView, orderControlView, orderMessageView, orderReviewView, storageMenuView, vegetableOrderView } from '../views/index';
+import { productCardView, orderCategoryView, orderControlView, orderMessageView, orderReviewView, storageMenuView, vegetableAddedNoticeView, vegetableAlreadyView, vegetableOrderView } from '../views/index';
 
 const memberService = new MemberService();
 const branchService = new BranchService();
@@ -92,6 +94,12 @@ export function orderController(bot: Bot<MyContext>) {
         const isNone = key === 'NONE';
         const cat = key as ProductCategory;
         if (!isNone && !Object.values(ProductCategory).includes(cat)) return;
+
+        // vegetables can only be ordered from 12:00 to midnight: say so before the manager picks any
+        if (cat === ProductCategory.VEGETABLE && !vegetableOrdersOpen()) {
+            await ctx.reply(t(ctx.lang, 'order.vegClosed'));
+            return;
+        }
 
         const all = await productService.getActiveProductsByBranch(member.branchId);
         const products = all.filter(p => isNone ? !p.category : p.category === cat);
@@ -266,34 +274,78 @@ export function orderController(bot: Bot<MyContext>) {
         await ctx.editMessageText(view.text, { reply_markup: view.keyboard }).catch(() => {});
     });
 
-    // 4b. Submit: send to the group
-    bot.callbackQuery('order_submit', async (ctx) => {
-        const member = await memberService.getMemberByTelegramId(ctx.from.id);
+    // 4b. Submit: the products go to the group, the vegetables to the branch's vegetable driver
+    async function prepareSubmit(ctx: MyContext) {
+        const member = await memberService.getMemberByTelegramId(ctx.from!.id);
         if (!member || !hasManagerPermission(member) || !member.branchId) {
             await ctx.answerCallbackQuery({ text: t(ctx.lang, 'common.noPermissionShort') });
-            return;
+            return null;
         }
         const branch = await branchService.getBranchById(member.branchId);
         if (!branch) {
             await ctx.answerCallbackQuery({ text: t(ctx.lang, 'common.branchNotFound'), show_alert: true });
-            return;
+            return null;
         }
         const draft = await orderService.getOrCreateDraft(member._id, member.branchId);
         const basket = await productService.getProductsByIds(draft.items.map(i => i.productId));
         // vegetables go to the branch's vegetable driver, never to the group
         const vegIds = new Set(basket.filter(p => p.category === ProductCategory.VEGETABLE).map(p => p._id.toString()));
+        if (vegIds.size > 0 && !vegetableOrdersOpen()) {
+            // the basket was filled earlier: nothing is sent, the manager can remove the vegetables or wait until 12:00
+            await ctx.answerCallbackQuery({ text: t(ctx.lang, 'order.vegClosed'), show_alert: true });
+            return null;
+        }
         const hasOthers = draft.items.some(i => !vegIds.has(i.productId.toString()));
         if (hasOthers && (!branch.orderGroupId || !branch.threadIds?.order)) {
             await ctx.answerCallbackQuery({ text: t(ctx.lang, 'order.noGroup'), show_alert: true });
-            return;
+            return null;
         }
         const driver = vegIds.size > 0 && branch.vegetableDriverId ? await memberService.getMemberById(branch.vegetableDriverId) : null;
         if (vegIds.size > 0 && (!driver || driver.type !== MemberType.VEG_DRIVER || driver.status !== MemberStatus.ACTIVE)) {
             await ctx.answerCallbackQuery({ text: t(ctx.lang, 'order.noVegDriver'), show_alert: true });
-            return;
+            return null;
         }
-        const orders = await orderService.submitDraft(draft._id, vegIds);
-        if (orders.length === 0) {
+        // today's vegetable order, if this branch (the manager or an assistant) already sent one to this driver
+        let existing: Order | null = null;
+        if (vegIds.size > 0 && driver) {
+            const today = await orderService.getVegetableOrder(branch._id, vegetableDeliveryDate());
+            if (today?.driverId?.equals(driver._id)) existing = today;
+        }
+        return { member, branch, draft, vegIds, driver, existing };
+    }
+
+    type Prepared = NonNullable<Awaited<ReturnType<typeof prepareSubmit>>>;
+
+    // Today's order already reached the driver: edit that message to add the new vegetables, and send a short
+    // new message too, because an edit alone does not make the driver's phone ring. False = nothing got through.
+    async function addToTodaysVegetables(ctx: MyContext, p: Prepared, items: OrderItem[]): Promise<boolean> {
+        const existing = p.existing!;
+        const addition = { _id: new Types.ObjectId(), at: new Date(), byName: p.member.name, items };
+        const updated = await orderService.addVegetableAddition(existing._id, addition);
+        if (!updated) return false;
+        const lang = p.driver!.language ?? DEFAULT_LANG;
+        const products = await productService.getProductsByIds([...updated.items, ...(updated.additions ?? []).flatMap(a => a.items)].map(i => i.productId));
+        let reached = false;
+        if (updated.driverMessageId) {
+            const requester = await memberService.getMemberById(updated.requestedBy);
+            const view = vegetableOrderView(lang, p.branch.name, requester?.name ?? p.member.name, updated, products);
+            reached = await ctx.api.editMessageText(p.driver!.telegramId, updated.driverMessageId, view.text).then(() => true)
+                .catch((err) => { console.error("edit vegetable order failed:", err.description ?? err.message); return false; });
+        }
+        const notice = vegetableAddedNoticeView(lang, p.branch.name, p.member.name, items, products);
+        const noticed = await ctx.api.sendMessage(p.driver!.telegramId, notice.text).then(() => true)
+            .catch((err) => { console.error("vegetable notice failed:", err.description ?? err.message); return false; });
+        if (!reached && !noticed) {
+            await orderService.removeVegetableAddition(existing._id, addition._id);
+            return false;
+        }
+        return true;
+    }
+
+    async function performSubmit(ctx: MyContext, p: Prepared) {
+        const { member, branch, draft, vegIds, driver, existing } = p;
+        const { orders, vegItems } = await orderService.submitDraft(draft._id, vegIds, !!existing);
+        if (orders.length === 0 && vegItems.length === 0) {
             await ctx.answerCallbackQuery({ text: t(ctx.lang, 'order.selectOne'), show_alert: true });
             return;
         }
@@ -301,13 +353,15 @@ export function orderController(bot: Bot<MyContext>) {
         // one group message per product; all the vegetables in one message to the driver
         const failed: Order[] = [];
         let vegSent = false;
+        let vegAdded = false;
+        let failedCount = 0;
         for (const order of orders) {
             try {
                 const products = await productService.getProductsByIds(order.items.map(i => i.productId));
                 if (order.vegetable) {
                     const view = vegetableOrderView(driver!.language ?? DEFAULT_LANG, branch.name, member.name, order, products);
-                    await ctx.api.sendMessage(driver!.telegramId, view.text);
-                    await orderService.markVegetableSent(order._id, driver!._id);
+                    const sent = await ctx.api.sendMessage(driver!.telegramId, view.text);
+                    await orderService.markVegetableSent(order._id, driver!._id, sent.message_id);
                     vegSent = true;
                     continue;
                 }
@@ -327,19 +381,59 @@ export function orderController(bot: Bot<MyContext>) {
                 failed.push(order);
             }
         }
+        failedCount = failed.length;
 
-        if (failed.length > 0) {
-            await orderService.restoreToDraft(failed); // those products stay selected, manager can retry
-            if (failed.length === orders.length) {
-                await ctx.answerCallbackQuery({ text: t(ctx.lang, 'order.sendFailed'), show_alert: true });
-                return;
+        // more vegetables for today's order: add them to the message the driver already has
+        if (vegItems.length > 0) {
+            if (await addToTodaysVegetables(ctx, p, vegItems)) vegAdded = true;
+            else {
+                await orderService.restoreItems(member._id, branch._id, vegItems);
+                failedCount++;
             }
         }
 
+        if (failed.length > 0) {
+            await orderService.restoreToDraft(failed); // those products stay selected, manager can retry
+        }
+        if (failedCount > 0 && failedCount === orders.length + (vegItems.length > 0 ? 1 : 0)) {
+            await ctx.answerCallbackQuery({ text: t(ctx.lang, 'order.sendFailed'), show_alert: true });
+            return;
+        }
+
         await clearBasket(ctx);
-        await ctx.reply(t(ctx.lang, failed.length > 0 ? 'order.sendFailed' : 'order.sent'));
-        if (vegSent && driver) await ctx.reply(t(ctx.lang, 'order.sentVeg', { driver: driver.name }));
+        if (orders.some(o => !o.vegetable) || failedCount > 0) {
+            await ctx.reply(t(ctx.lang, failedCount > 0 ? 'order.sendFailed' : 'order.sent'));
+        }
+        if (vegSent && driver) await ctx.reply(t(ctx.lang, 'order.sentVeg', { driver: driver.name, date: dayLabel(ctx.lang, vegetableDeliveryDate()) }));
+        if (vegAdded && driver) await ctx.reply(t(ctx.lang, 'order.vegAdded', { driver: driver.name }));
         await ctx.answerCallbackQuery();
+    }
+
+    bot.callbackQuery('order_submit', async (ctx) => {
+        const p = await prepareSubmit(ctx);
+        if (!p) return;
+        if (p.existing) {
+            // already ordered today: say so, and let the manager decide
+            const by = await memberService.getMemberById(p.existing.requestedBy);
+            const view = vegetableAlreadyView(ctx.lang, p.existing, by?.name ?? '—');
+            await ctx.answerCallbackQuery();
+            await ctx.reply(view.text, { reply_markup: view.keyboard });
+            return;
+        }
+        await performSubmit(ctx, p);
+    });
+
+    // "Add to today's order" after the warning
+    bot.callbackQuery('order_veg_add', async (ctx) => {
+        const p = await prepareSubmit(ctx);
+        if (!p) return;
+        await ctx.deleteMessage().catch(() => {});
+        await performSubmit(ctx, p);   // `existing` is looked up again: if it is gone, the vegetables go as a new order
+    });
+
+    bot.callbackQuery('order_veg_no', async (ctx) => {
+        await ctx.answerCallbackQuery({ text: t(ctx.lang, 'common.cancelled') });
+        await ctx.deleteMessage().catch(() => {});   // the basket is kept as it is
     });
 
     // 5. Cancel the basket
@@ -468,4 +562,32 @@ export function orderController(bot: Bot<MyContext>) {
             return false;
         }
     }
+}
+// From 22:30 until midnight, a branch with a vegetable driver that has not ordered for tomorrow morning is reminded:
+// its manager and assistants each get one message per morning.
+export function startVegetableReminders(bot: Bot<MyContext>) {
+    async function run() {
+        try {
+            if (!inVegetableReminderWindow()) return;
+            const deliveryDate = vegetableDeliveryDate(nowInSeoul());
+            for (const branch of await branchService.getBranchesWithVegDriver()) {
+                if (await orderService.getVegetableOrder(branch._id, deliveryDate)) continue;   // already ordered
+                if (!(await branchService.claimVegReminder(branch._id, deliveryDate))) continue;   // already reminded
+                let reached = 0;
+                for (const m of await memberService.getManagersByBranch(branch._id)) {
+                    const lang = m.language ?? DEFAULT_LANG;
+                    const ok = await bot.api.sendMessage(m.telegramId, t(lang, 'veg.reminder', { date: dayLabel(lang, deliveryDate), branch: branch.name }))
+                        .then(() => true)
+                        .catch((err) => { console.error(`vegetable reminder to ${m.telegramId} failed: ${err.description ?? err.message}`); return false; });
+                    if (ok) reached++;
+                }
+                console.log(`vegetable reminder: ${branch.name}, reached ${reached} message(s)`);
+                if (reached === 0) await branchService.releaseVegReminder(branch._id);   // nobody got it: try again at the next run
+            }
+        } catch (err) {
+            console.error('vegetable reminder run failed:', err);
+        }
+    }
+    run();
+    setInterval(run, 10 * 60 * 1000).unref();
 }
