@@ -11,6 +11,7 @@
     "start:dev": "nodemon --exec node -r tsconfig-paths/register -r ts-node/register src/server.ts",
     "build": "tsc",
     "migrate-products": "node -r tsconfig-paths/register -r ts-node/register src/scripts/migrateProducts.ts",
+    "seed-suppliers": "node -r tsconfig-paths/register -r ts-node/register src/scripts/seedSupplierProducts.ts",
     "refresh-menus": "node -r tsconfig-paths/register -r ts-node/register src/scripts/refreshMenus.ts",
     "test": "node -r ts-node/register --test src/tests/*.test.ts"
   },

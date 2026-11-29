@@ -333,7 +333,7 @@ export function orderController(bot: Bot<MyContext>) {
             if (order.vegetable) continue;
             try {
                 const products = await productService.getProductsByIds(order.items.map(i => i.productId));
-                const view = orderMessageView(order, products, member.name);
+                const view = orderMessageView(order, products, member.name, branch.name);
                 // the new order carries the product photo; ordered / received are text only
                 const options = { message_thread_id: branch.threadIds!.order, reply_markup: view.keyboard };
                 let sent;
@@ -506,7 +506,7 @@ export function orderController(bot: Bot<MyContext>) {
         try {
             const requester = await memberService.getMemberById(order.requestedBy);
             const products = await productService.getProductsByIds(order.items.map(i => i.productId));
-            const view = orderMessageView(order, products, requester?.name ?? '—');
+            const view = orderMessageView(order, products, requester?.name ?? '—', branch.name);
             const sent = await ctx.api.sendMessage(branch.orderGroupId, view.text, {
                 message_thread_id: branch.threadIds[topic],
                 reply_markup: view.keyboard,

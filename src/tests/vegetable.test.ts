@@ -85,3 +85,18 @@ test('vegetables can be ordered from 12:00 until 00:00', async () => {
     assert.equal(vegetableOrdersOpen(seoul(31, 0, 1)), false);
     assert.equal(vegetableOrdersOpen(seoul(31, 6, 30)), false);
 });
+
+test('a supplier category heads the group message with who the order is for and which branch placed it', async () => {
+    const { orderMessageView } = await import('../views/order.views');
+    const sut = new Types.ObjectId();
+    const milk = { _id: sut, name: 'Sut', category: ProductCategory.BOZORAKA, isActive: true } as any;
+    const o = { _id: new Types.ObjectId(), branchId: new Types.ObjectId(), requestedBy: new Types.ObjectId(), status: OrderStatus.ORDER, items: [{ productId: sut, name: 'Sut', qty: 6 }] } as any;
+    const { text, keyboard } = orderMessageView(o, [milk], 'Jiho', 'Seoul 1');
+    assert.ok(text.startsWith("🛒 BozorAka'ga buyurtma — Seoul 1 filialidan"));
+    assert.match(text, /1\. Sut × 6/);
+    assert.equal(keyboard.inline_keyboard.flat().filter(b => 'url' in b).length, 0);   // no link buttons
+
+    const rice = { _id: new Types.ObjectId(), name: 'Rice', category: ProductCategory.DRY, isActive: true } as any;
+    const plain = orderMessageView({ ...o, items: [{ productId: rice._id, name: 'Rice', qty: 2 }] }, [rice], 'Jiho', 'Seoul 1').text;
+    assert.ok(!plain.includes('buyurtma —'), 'other categories keep the old message');
+});

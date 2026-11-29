@@ -104,6 +104,15 @@ class MemberService {
         await this.memberModel.updateOne({ telegramId }, { $unset: { branchId: '' } });
     }
 
+    // the people an admin broadcast can reach: confirmed employees, and the managers and assistants of our own branches
+    async getActiveEmployees(): Promise<Member[]> {
+        return this.memberModel.find({ type: MemberType.USER, status: MemberStatus.ACTIVE, branchId: { $exists: true } }).sort({ name: 1 }).lean<Member[]>();
+    }
+
+    async getActiveManagers(): Promise<Member[]> {
+        return this.memberModel.find({ type: MemberType.MANAGER, status: MemberStatus.ACTIVE, branchId: { $exists: true } }).sort({ name: 1 }).lean<Member[]>();
+    }
+
     async getBossesAndAdmins(): Promise<Member[]> {
         return this.memberModel.find({ type: { $in: [MemberType.BOSS, MemberType.ADMIN] } }).lean<Member[]>();
     }

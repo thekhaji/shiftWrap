@@ -4,7 +4,7 @@ import { Order, OrderItem } from '../libs/types/order';
 import { seoulClock } from '../libs/utils/time';
 import { dayLabel } from './express.views';
 import { OrderStatus } from '../libs/enums/order.enum';
-import { ProductCategory } from '../libs/enums/product.enum';
+import { ProductCategory, SUPPLIER_CATEGORY_NAMES } from '../libs/enums/product.enum';
 import { Lang, t } from '../libs/i18n';
 
 export function storageMenuView(lang: Lang) {
@@ -61,7 +61,7 @@ export function orderControlView(lang: Lang) {
 }
 
 // the message posted into the group topics
-export function orderMessageView(order: Order, products: Product[], requesterName: string) {
+export function orderMessageView(order: Order, products: Product[], requesterName: string, branchName?: string) {
     const byId = new Map(products.map(p => [p._id.toString(), p]));
     const lines = order.items.map((item, i) => {
         const p = byId.get(item.productId.toString());
@@ -89,8 +89,11 @@ export function orderMessageView(order: Order, products: Product[], requesterNam
         keyboard.text('📥 Qabul qilindi', `order_received:${order._id.toString()}`);
     }
 
+    // a supplier category: the message starts with who the order is for and which branch placed it
+    const supplier = SUPPLIER_CATEGORY_NAMES[products[0]?.category as ProductCategory];
+    const header = supplier ? `🛒 ${supplier}'ga buyurtma — ${branchName ?? '—'} filialidan\n\n` : '';
     return {
-        text: `${labels[order.status]}\nSo'radi: ${requesterName}\n\n${lines.join('\n')}`,
+        text: `${header}${labels[order.status]}\nSo'radi: ${requesterName}\n\n${lines.join('\n')}`,
         keyboard,
     };
 }

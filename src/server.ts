@@ -31,6 +31,7 @@ import ExpressService from './models/Express.service';
 import ProductImageService from './models/ProductImage.service';
 import { startVegetableDispatch, startVegetableReminders } from './controllers/order.controller';
 import { guestController } from './controllers/guest.controller';
+import { broadcastController } from './controllers/broadcast.controller';
 import { cleaningStatusController } from './controllers/cleaningStatus.controller';
 import { vegDriverController } from './controllers/vegdriver.controller';
 import { expressController, startExpressConfirmations, startExpressReminders } from './controllers/express.controller';
@@ -50,6 +51,7 @@ export interface SessionData {
         orderLink?: string;
         orderNote?: string;
     };
+    broadcast?: { audience: 'EMPLOYEES' | 'MANAGERS'; kind?: 'CLEANING' | 'SUPPLIERS' | 'CUSTOM'; step: 'kind' | 'text' | 'confirm'; text?: string };   // admin writing a message to employees or managers
     guestFlow?: { step: 'name' | 'access' | 'products' | 'confirm'; name?: string; supplierIds: string[]; productIds: string[]; page: number };   // admin creating a guest restaurant
     guestRename?: { branchId: string };   // admin renaming one
     editProduct?: { productId: string; field: 'name' | 'link' | 'note' | 'photo' | 'driver'; cardMessageId?: number };   // admin editing one storage product
@@ -112,6 +114,7 @@ async function main() {
     guestController(bot);
     vegDriverController(bot);
     cleaningStatusController(bot);
+    broadcastController(bot);
 
     await memberService.ensureAdmins(adminTelegramIds());
     startMenuSync(bot);

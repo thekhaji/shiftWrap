@@ -4,7 +4,7 @@ import MemberService from '../models/Member.service';
 import ProductService from '../models/Product.service';
 import ProductImageService from '../models/ProductImage.service';
 import { sendProductPhoto } from '../libs/utils/productPhoto';
-import { ProductCategory } from '../libs/enums/product.enum';
+import { CATEGORIES_WITHOUT_LINK, ProductCategory } from '../libs/enums/product.enum';
 import { isAdmin } from '../libs/utils/permission';
 import { productStepView, productCategoryView, productArchiveView, storageProductView, productCategoryEditView, productEditPromptView, storageListView } from '../views/index';
 import { Product } from '../libs/types/product';
@@ -40,7 +40,7 @@ export function productController(bot: Bot<MyContext>) {
             await ctx.reply(t(ctx.lang, 'product.failedStart'));
             return;
         }
-        if (w.category !== ProductCategory.VEGETABLE && !w.orderLink && !w.orderNote) {
+        if (!CATEGORIES_WITHOUT_LINK.includes(w.category) && !w.orderLink && !w.orderNote) {
             await ctx.reply(t(ctx.lang, 'product.needOne'));
             await askStep(ctx, 'link');
             return;
@@ -308,7 +308,7 @@ export function productController(bot: Bot<MyContext>) {
         const w = ctx.session.addProduct;
         if (!w || w.step !== 'photo') return next();
         w.imageFileId = ctx.message.photo[ctx.message.photo.length - 1].file_id;
-        if (w.category === ProductCategory.VEGETABLE) await finish(ctx);
+        if (CATEGORIES_WITHOUT_LINK.includes(w.category!)) await finish(ctx);
         else await askStep(ctx, 'link');
     });
 
@@ -318,7 +318,7 @@ export function productController(bot: Bot<MyContext>) {
         if (!w) return;
         if (w.step === 'driver') await askStep(ctx, 'photo');   // the driver sees the same name
         else if (w.step === 'photo') {
-            if (w.category === ProductCategory.VEGETABLE) await finish(ctx);
+            if (CATEGORIES_WITHOUT_LINK.includes(w.category!)) await finish(ctx);
             else await askStep(ctx, 'link');
         }
         else if (w.step === 'link') await askStep(ctx, 'note');

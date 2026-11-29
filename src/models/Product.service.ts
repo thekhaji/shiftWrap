@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import ProductModel from '../schema/Product.model';
 import BranchModel from '../schema/Branch.model';
 import { Product, ProductInput } from '../libs/types/product';
-import { ProductCategory } from '../libs/enums/product.enum';
+import { CATEGORIES_WITHOUT_LINK } from '../libs/enums/product.enum';
 import Errors, { HttpCode, Message } from '../libs/Errors';
 
 class ProductService {
@@ -50,8 +50,8 @@ class ProductService {
     }
 
     async createProduct(input: ProductInput): Promise<Product> {
-        // a vegetable has no link or note: the driver buys it daily
-        if (input.category !== ProductCategory.VEGETABLE && !input.orderLink && !input.orderNote) {
+        // vegetables and the supplier categories have no link or note: the manager only sets the quantity
+        if (!CATEGORIES_WITHOUT_LINK.includes(input.category) && !input.orderLink && !input.orderNote) {
             throw new Errors(HttpCode.BAD_REQUEST, Message.CREATE_FAILED); // needs a hint how to buy it
         }
         if (input.orderLink && !/^https?:\/\//i.test(input.orderLink)) {

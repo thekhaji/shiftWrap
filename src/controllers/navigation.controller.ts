@@ -26,6 +26,7 @@ export function navigationController(bot: Bot<MyContext>) {
             ctx.session.expressProduct = undefined;
             ctx.session.editProduct = undefined;
             ctx.session.guestFlow = undefined;
+            ctx.session.broadcast = undefined;
             ctx.session.guestRename = undefined;
             ctx.session.orderQty = undefined;
             ctx.session.addProduct = undefined;
