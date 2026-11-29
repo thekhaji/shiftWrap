@@ -39,6 +39,7 @@ async function mainMenuKeyboard(member?: Member) {
         keyboard.text(t(lang, 'menu.storage')).row();
         keyboard.text(t(lang, 'menu.branchSettings')).row();
         keyboard.text(t(lang, 'menu.expressSettings')).row();
+        keyboard.text(t(lang, 'menu.cleaningStatus')).row();
         keyboard.text(t(lang, 'menu.language')).row();
         return keyboard.text(t(lang, 'menu.bossPanel')).resized().persistent();
     }

@@ -2,7 +2,8 @@ import { Bot, InputFile } from 'grammy';
 import { MyContext } from '../server';
 import MemberService from '../models/Member.service';
 import BranchService from '../models/Branch.service';
-import CleaningService from '../models/Cleaning.service';
+import CleaningService, { DECK_PLACES } from '../models/Cleaning.service';
+import { CleaningDeck } from '../schema/CleaningSent.model';
 import { Member } from '../libs/types/member';
 import { CleaningPlace, CLEANING_OTHERS, CLEANING_OTHERS_KEY, CLEANING_PLACE_NAMES, CLEANING_PLACE_NAMES_TR } from '../libs/enums/cleaning.enum';
 import { MemberType } from '../libs/enums/member.enum';
@@ -262,5 +263,15 @@ export function cleaningController(bot: Bot<MyContext>) {
         }
         await ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => {}); // no double submit
         await ctx.answerCallbackQuery({ text: t(ctx.lang, 'clean.sentToGroup') });
+
+        // remember it, for the admin's weekly status screen
+        const key = ctx.callbackQuery.data.split(':')[1];
+        const deck: CleaningDeck | null = key === CLEANING_OTHERS_KEY ? 'OTHERS' : key === CleaningPlace.OFFICE ? 'OFFICE' : key === CleaningPlace.HOME ? 'HOME' : null;
+        if (deck) {
+            const weekStart = currentWeekStartSeoul();
+            const pairs = await cleaningService.getPairs(member.branchId!, weekStart, DECK_PLACES[deck]);
+            await cleaningService.recordSent({ branchId: member.branchId!, weekStart, deck, sentBy: member._id, sentByName: member.name, pairCount: pairs.length })
+                .catch((err) => console.error("recording the cleaning deck failed:", err));
+        }
     });
 }

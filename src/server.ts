@@ -31,6 +31,7 @@ import ExpressService from './models/Express.service';
 import ProductImageService from './models/ProductImage.service';
 import { startVegetableDispatch, startVegetableReminders } from './controllers/order.controller';
 import { guestController } from './controllers/guest.controller';
+import { cleaningStatusController } from './controllers/cleaningStatus.controller';
 import { vegDriverController } from './controllers/vegdriver.controller';
 import { expressController, startExpressConfirmations, startExpressReminders } from './controllers/express.controller';
 
@@ -110,6 +111,7 @@ async function main() {
     expressController(bot);
     guestController(bot);
     vegDriverController(bot);
+    cleaningStatusController(bot);
 
     await memberService.ensureAdmins(adminTelegramIds());
     startMenuSync(bot);

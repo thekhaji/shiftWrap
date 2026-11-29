@@ -2,7 +2,14 @@ import { Types } from 'mongoose';
 import CleaningPairModel from '../schema/CleaningPair.model';
 import CleaningDoneModel from '../schema/CleaningDone.model';
 import { CleaningPair, CleaningPairInput, CleaningDone } from '../libs/types/cleaning';
-import { CleaningPlace } from '../libs/enums/cleaning.enum';
+import { CleaningPlace, CLEANING_OTHERS } from '../libs/enums/cleaning.enum';
+import CleaningSentModel, { CleaningDeck, CleaningSent } from '../schema/CleaningSent.model';
+
+export const DECK_PLACES: Record<CleaningDeck, CleaningPlace[]> = {
+    OTHERS: CLEANING_OTHERS,
+    OFFICE: [CleaningPlace.OFFICE],
+    HOME: [CleaningPlace.HOME],
+};
 
 class CleaningService {
     private readonly pairModel = CleaningPairModel;
@@ -30,6 +37,24 @@ class CleaningService {
 
     async isDone(memberId: Types.ObjectId, weekStart: Date): Promise<boolean> {
         return !!(await this.doneModel.exists({ memberId, weekStart }));
+    }
+
+    async recordSent(input: { branchId: Types.ObjectId; weekStart: Date; deck: CleaningDeck; sentBy: Types.ObjectId; sentByName: string; pairCount: number }): Promise<void> {
+        await CleaningSentModel.create(input);
+    }
+
+    // every deck sent in a week, latest first
+    async getSentForWeek(weekStart: Date): Promise<CleaningSent[]> {
+        return CleaningSentModel.find({ weekStart }).sort({ createdAt: -1 }).lean<CleaningSent[]>();
+    }
+
+    // photo pairs of the week, by branch and place
+    async getPairsForWeek(weekStart: Date): Promise<CleaningPair[]> {
+        return this.pairModel.find({ weekStart }).lean<CleaningPair[]>();
+    }
+
+    async getDoneForWeek(weekStart: Date): Promise<CleaningDone[]> {
+        return this.doneModel.find({ weekStart }).sort({ createdAt: 1 }).lean<CleaningDone[]>();
     }
 
     async getDone(branchId: Types.ObjectId, weekStart: Date): Promise<CleaningDone[]> {

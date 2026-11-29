@@ -10,3 +10,4 @@ export * from "./express.views";
 export * from "./storage.views";
 export * from "./guest.views";
 export * from "./vegdriver.views";
+export * from "./cleaningStatus.views";
