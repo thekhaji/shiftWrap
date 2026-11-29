@@ -19,11 +19,6 @@ const orderSchema = new Schema<Order>(
         deliveryDate: { type: Date },
         driverId: { type: Schema.Types.ObjectId, ref: 'Member' },
         driverMessageId: { type: Number },
-        additions: [{
-            at: { type: Date, required: true },
-            byName: { type: String, required: true },
-            items: [{ _id: false, productId: { type: Schema.Types.ObjectId, required: true }, name: { type: String, required: true }, qty: { type: Number, min: 1, max: 9999 } }],
-        }],
         orderedBy: { type: Schema.Types.ObjectId, ref: 'Member' },
         receivedBy: { type: Schema.Types.ObjectId, ref: 'Member' },
         groupMessageId: { type: Number },

@@ -29,7 +29,7 @@ import { groupController } from './controllers/group.controller';
 import { cleaningController } from './controllers/cleaning.controller';
 import ExpressService from './models/Express.service';
 import ProductImageService from './models/ProductImage.service';
-import { startVegetableReminders } from './controllers/order.controller';
+import { startVegetableDispatch, startVegetableReminders } from './controllers/order.controller';
 import { guestController } from './controllers/guest.controller';
 import { vegDriverController } from './controllers/vegdriver.controller';
 import { expressController, startExpressConfirmations, startExpressReminders } from './controllers/express.controller';
@@ -118,6 +118,7 @@ async function main() {
     startExpressConfirmations(bot);
     startExpressReminders(bot);
     startVegetableReminders(bot);
+    startVegetableDispatch(bot);
     new ProductImageService().backfill(bot.api).catch((err) => console.error('product image backfill failed:', err));   // photos added before they were kept in the database
 
     // let a deploy or restart finish the update in progress

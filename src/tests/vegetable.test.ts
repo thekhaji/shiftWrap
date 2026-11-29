@@ -36,15 +36,15 @@ test('Korean is a full language', () => {
     assert.equal(t('ko', 'common.welcome', { name: '지호' }), '지호님, 환영합니다! 👋\n원하는 작업을 선택해 주세요:');
 });
 
-test('vegetables added later are appended to the same driver message, under the driver names', () => {
-    const withAdditions = {
-        ...order,
-        additions: [{ _id: new Types.ObjectId(), at: new Date(Date.UTC(2026, 10, 29, 5, 35)), byName: 'Aylin', items: [{ productId: onion, name: 'Onion', qty: 5 }] }],
-    };
-    const { text } = vegetableOrderView('ko', 'Seoul 1', 'Jiho', withAdditions, [product(lettuce, 'Lettuce', '상추'), product(onion, 'Onion', '양파')]);
-    assert.match(text, /1\. 상추 × 3/);                  // the original order is still there
-    assert.match(text, /➕ 14:35에 Aylin님이 추가:/);      // 05:35 UTC is 14:35 in Seoul
-    assert.match(text, /1\. 양파 × 5/);
+test('more of the same vegetable adds up, a new one is appended', async () => {
+    const { mergeItems } = await import('../libs/utils/orderMath');
+    const leek = new Types.ObjectId();
+    const merged = mergeItems(
+        [{ productId: lettuce, name: 'Lettuce', qty: 3 }, { productId: onion, name: 'Onion', qty: 10 }],
+        [{ productId: onion, name: 'Onion', qty: 5 }, { productId: leek, name: 'Leek', qty: 4 }],
+    );
+    assert.deepEqual(merged.map(i => [i.name, i.qty]), [['Lettuce', 3], ['Onion', 15], ['Leek', 4]]);
+    assert.equal(mergeItems([{ productId: onion, name: 'Onion', qty: 9990 }], [{ productId: onion, name: 'Onion', qty: 50 }])[0].qty, 9999);   // never above the limit
 });
 
 test('a day starts at midnight Seoul time', async () => {

@@ -116,27 +116,19 @@ const vegLines = (items: OrderItem[], byId: Map<string, Product>) => items.map((
     return `${i + 1}. ${p?.driverName || item.name}${item.qty ? ` × ${item.qty}` : ''}`;
 }).join('\n');
 
-// the vegetable order as the driver reads it: the driver's own name for each product, never prices.
-// Vegetables added later are appended in blocks, so the same message always shows the whole day's order.
+// the vegetable order as the driver reads it at 00:01: the driver's own name for each product, never prices
 export function vegetableOrderView(lang: Lang, branchName: string, requesterName: string, order: Order, products: Product[]) {
     const byId = new Map(products.map(p => [p._id.toString(), p]));
-    let text = t(lang, 'veg.order', { branch: branchName, date: order.deliveryDate ? dayLabel(lang, order.deliveryDate) : '—', name: requesterName, list: vegLines(order.items, byId) });
-    for (const add of order.additions ?? []) {
-        text += `\n\n${t(lang, 'veg.added', { time: seoulClock(add.at), name: add.byName, list: vegLines(add.items, byId) })}`;
-    }
-    return { text };
+    const list = order.items.map((item, i) => {
+        const p = byId.get(item.productId.toString());
+        return `${i + 1}. ${p?.driverName || item.name}${item.qty ? ` × ${item.qty}` : ''}`;
+    }).join('\n');
+    return { text: t(lang, 'veg.order', { branch: branchName, date: order.deliveryDate ? dayLabel(lang, order.deliveryDate) : '—', name: requesterName, list }) };
 }
 
-// the short message that makes the driver notice the edit (an edited message sends no notification)
-export function vegetableAddedNoticeView(lang: Lang, branchName: string, byName: string, items: OrderItem[], products: Product[]) {
-    const byId = new Map(products.map(p => [p._id.toString(), p]));
-    return { text: t(lang, 'veg.addedNotice', { branch: branchName, name: byName, list: vegLines(items, byId) }) };
-}
-
-// what the manager is told when the branch already ordered vegetables today: manager names, not driver names
+// what the manager is told when the branch already ordered vegetables for this morning: manager names, not driver names
 export function vegetableAlreadyView(lang: Lang, order: Order, byName: string) {
-    const all = [...order.items, ...(order.additions ?? []).flatMap(a => a.items)];
-    const list = all.map((i, n) => `${n + 1}. ${i.name}${i.qty ? ` × ${i.qty}` : ''}`).join('\n');
+    const list = order.items.map((i, n) => `${n + 1}. ${i.name}${i.qty ? ` × ${i.qty}` : ''}`).join('\n');
     const keyboard = new InlineKeyboard()
         .text(t(lang, 'order.vegAdd'), 'order_veg_add').row()
         .text(t(lang, 'common.cancel'), 'order_veg_no');

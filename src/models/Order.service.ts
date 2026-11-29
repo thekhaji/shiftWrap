@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import OrderModel from '../schema/Order.model';
-import { Order, OrderItem, VegetableAddition } from '../libs/types/order';
+import { Order, OrderItem } from '../libs/types/order';
+import { mergeItems } from '../libs/utils/orderMath';
 import { Product } from '../libs/types/product';
 import { OrderStatus } from '../libs/enums/order.enum';
 import Errors, { HttpCode, Message } from '../libs/Errors';
@@ -82,20 +83,46 @@ class OrderService {
         return { orders: docs.map(d => d.toObject() as Order), vegItems: appendVegetables ? veg : [] };
     }
 
-    // the vegetable order of a branch for one morning that already reached its driver
+    // the vegetable order of a branch for one morning, still waiting for the 00:01 dispatch
     async getVegetableOrder(branchId: Types.ObjectId, deliveryDate: Date): Promise<Order | null> {
         return this.orderModel
-            .findOne({ branchId, vegetable: true, status: OrderStatus.ORDERED, deliveryDate })
+            .findOne({ branchId, vegetable: true, status: OrderStatus.ORDER, deliveryDate })
             .sort({ createdAt: -1 })
             .lean<Order>();
     }
 
-    async addVegetableAddition(orderId: Types.ObjectId, addition: VegetableAddition): Promise<Order | null> {
-        return this.orderModel.findOneAndUpdate({ _id: orderId, vegetable: true }, { $push: { additions: addition } }, { new: true }).lean<Order>();
+    // more vegetables for an order that has not been dispatched: quantities add up. null = it was dispatched meanwhile
+    async addVegetables(orderId: Types.ObjectId, items: OrderItem[]): Promise<Order | null> {
+        for (let attempt = 0; attempt < 3; attempt++) {
+            const current = await this.orderModel.findOne({ _id: orderId, vegetable: true, status: OrderStatus.ORDER }).lean<Order>();
+            if (!current) return null;
+            const updated = await this.orderModel.findOneAndUpdate(
+                { _id: orderId, status: OrderStatus.ORDER, updatedAt: current.updatedAt },   // nobody changed it in between
+                { $set: { items: mergeItems(current.items, items) } },
+                { new: true }
+            ).lean<Order>();
+            if (updated) return updated;
+        }
+        return null;
     }
 
-    async removeVegetableAddition(orderId: Types.ObjectId, additionId: Types.ObjectId): Promise<void> {
-        await this.orderModel.updateOne({ _id: orderId }, { $pull: { additions: { _id: additionId } } });
+    // orders waiting to go to the driver, for this morning (Seoul calendar day, midnight UTC)
+    async getVegetableOrdersToDispatch(deliveryDate: Date): Promise<Order[]> {
+        return this.orderModel.find({ vegetable: true, status: OrderStatus.ORDER, deliveryDate }).sort({ createdAt: 1 }).lean<Order[]>();
+    }
+
+    // true only for the call that takes the order to send it, so a driver never gets one twice
+    async claimVegetableDispatch(orderId: Types.ObjectId): Promise<Order | null> {
+        return this.orderModel.findOneAndUpdate({ _id: orderId, vegetable: true, status: OrderStatus.ORDER }, { $set: { status: OrderStatus.ORDERED } }, { new: true }).lean<Order>();
+    }
+
+    async markVegetableDispatched(orderId: Types.ObjectId, driverId: Types.ObjectId, driverMessageId: number): Promise<void> {
+        await this.orderModel.updateOne({ _id: orderId }, { $set: { driverId, driverMessageId } });
+    }
+
+    // it could not be sent (no driver, or the message failed): wait for the next try
+    async releaseVegetableDispatch(orderId: Types.ObjectId): Promise<void> {
+        await this.orderModel.updateOne({ _id: orderId, vegetable: true, status: OrderStatus.ORDERED, driverMessageId: { $exists: false } }, { $set: { status: OrderStatus.ORDER } });
     }
 
     // sending failed: put these products back in the basket
@@ -136,11 +163,6 @@ class OrderService {
             { status: OrderStatus.ORDERED, orderedBy: memberId },
             { new: true }
         ).lean<Order>();
-    }
-
-    // a vegetable order reached the driver: it is done, there is no group message to follow
-    async markVegetableSent(orderId: Types.ObjectId, driverId: Types.ObjectId, driverMessageId: number): Promise<void> {
-        await this.orderModel.updateOne({ _id: orderId, status: OrderStatus.ORDER }, { status: OrderStatus.ORDERED, driverId, driverMessageId });
     }
 
     // cancel a new order (before anyone marked it ordered); null = it already moved on or was cancelled
