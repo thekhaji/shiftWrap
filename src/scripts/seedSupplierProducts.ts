@@ -14,7 +14,7 @@ const SUPPLIER_PRODUCTS: Partial<Record<ProductCategory, string[]>> = {
 };
 
 // npm run seed-suppliers                 creates the products (safe to run again: existing ones are left alone)
-// npm run seed-suppliers -- --grant-all  also gives them to every branch of ours, so managers see them at once
+// Every branch of ours can order the supplier products, so they need no granting. --grant-all is only kept for old setups.
 async function main() {
     const grantAll = process.argv.includes('--grant-all');
     await mongoose.connect(process.env.MONGO_URL as string);
@@ -40,7 +40,7 @@ async function main() {
         const res = await BranchModel.updateMany({ guest: { $ne: true } }, { $addToSet: { productIds: { $each: ids } } });
         console.log(`granted ${ids.length} products to ${res.modifiedCount} branch(es)`);
     } else {
-        console.log('Not granted to any branch yet: use Branch settings > Storage products, or run again with --grant-all.');
+        console.log('Done. Supplier products are open to every branch, no granting needed.');
     }
     await mongoose.disconnect();
 }

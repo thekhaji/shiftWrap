@@ -15,5 +15,8 @@ export const SUPPLIER_CATEGORY_NAMES: Partial<Record<ProductCategory, string>> =
     [ProductCategory.ANTEP_LEE]: 'Antep Lee',
 };
 
+// the supplier categories: every branch can order from them, they never need to be granted one by one
+export const SUPPLIER_CATEGORIES = Object.keys(SUPPLIER_CATEGORY_NAMES) as ProductCategory[];
+
 // products that have no order link and no note: the manager only chooses the quantity
 export const CATEGORIES_WITHOUT_LINK: ProductCategory[] = [ProductCategory.VEGETABLE, ...(Object.keys(SUPPLIER_CATEGORY_NAMES) as ProductCategory[])];

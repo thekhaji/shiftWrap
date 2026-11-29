@@ -12,13 +12,12 @@ const tahini = product('Tahini', ProductCategory.COREATIVE);
 const rice = product('Rice', ProductCategory.DRY);
 const all = [sut, sosiska, tahini, rice];
 
-test('the supplier message lists only the products the branch can really order', () => {
-    const branch = { _id: new Types.ObjectId(), name: 'Seoul 1', productIds: [sut._id, tahini._id, rice._id] } as any;
-    assert.deepEqual(supplierLines(branch, all), [
-        { supplier: 'BozorAka', names: ['Sut'] },     // Sosiska was not granted
+test('the supplier message lists every supplier and all its products, the same for every branch', () => {
+    assert.deepEqual(supplierLines(all), [
+        { supplier: 'BozorAka', names: ['Sut', 'Sosiska'] },
         { supplier: 'Coreative', names: ['Tahini'] },
-    ]);                                                // Rice is not a supplier product; 세근상회 and Antep Lee have none here
-    assert.deepEqual(supplierLines({ ...branch, productIds: [] }, all), []);
+    ]);                                                // Rice is not a supplier product; 세근상회 and Antep Lee have none yet
+    assert.deepEqual(supplierLines([rice]), []);
 });
 
 test('only branches that sent none of the three cleaning decks are reminded', () => {

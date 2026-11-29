@@ -10,13 +10,11 @@ export interface Recipient {
 
 const SUPPLIERS = Object.keys(SUPPLIER_CATEGORY_NAMES) as ProductCategory[];
 
-// For each supplier, the products this branch may really order (the ones granted to it).
-// A supplier the branch has no products from is left out, so the message never offers what it cannot order.
-export function supplierLines(branch: Branch, products: Product[]): { supplier: string; names: string[] }[] {
-    const granted = new Set((branch.productIds ?? []).map(id => id.toString()));
+// Every supplier and its products: all branches can order all of them, so every branch gets the same list.
+export function supplierLines(products: Product[]): { supplier: string; names: string[] }[] {
     return SUPPLIERS.map(category => ({
         supplier: SUPPLIER_CATEGORY_NAMES[category]!,
-        names: products.filter(p => p.category === category && granted.has(p._id.toString())).map(p => p.name),
+        names: products.filter(p => p.category === category).map(p => p.name),
     })).filter(l => l.names.length > 0);
 }
 

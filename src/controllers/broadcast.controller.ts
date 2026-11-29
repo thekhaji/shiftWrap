@@ -77,22 +77,17 @@ export function broadcastController(bot: Bot<MyContext>) {
             };
         }
 
-        // suppliers: each branch gets the products it can really order
-        const products = await productService.getAllActiveProducts();
-        const withLines = (await managersWithBranch()).map(r => ({ r, lines: supplierLines(r.branch!, products) })).filter(x => x.lines.length > 0);
-        if (withLines.length === 0) return { empty: 'bc.suppliersNone' };
-        const recipients = uniqueRecipients(withLines.map(x => x.r));
-        const linesOf = new Map(withLines.map(x => [x.r.member.telegramId, x.lines]));
-        const build = (lang: Lang, lines: { supplier: string; names: string[] }[]) =>
+        // suppliers: every branch can order every supplier product, so everybody gets the same list
+        const lines = supplierLines(await productService.getAllActiveProducts());
+        if (lines.length === 0) return { empty: 'bc.suppliersNone' };
+        const recipients = uniqueRecipients(await managersWithBranch());
+        if (recipients.length === 0) return { empty: 'bc.nobody' };
+        const build = (lang: Lang) =>
             t(lang, 'bc.msg.suppliers', { list: lines.map(l => t(lang, 'bc.msg.supplierLine', { supplier: l.supplier, products: l.names.join(', ') })).join('\n') });
-        const first = withLines[0];
         return {
             recipients,
-            textFor: (r) => build(langOf(r), linesOf.get(r.member.telegramId) ?? []),
-            preview: t(ctx.lang, 'bc.previewSuppliers', {
-                n: recipients.length, b: new Set(recipients.map(r => r.branch!._id.toString())).size,
-                branch: first.r.branch!.name, text: build(ctx.lang, first.lines),
-            }),
+            textFor: (r) => build(langOf(r)),
+            preview: t(ctx.lang, 'bc.previewSuppliers', { n: recipients.length, text: build(ctx.lang) }),
         };
     }
 

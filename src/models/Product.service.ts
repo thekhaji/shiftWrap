@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import ProductModel from '../schema/Product.model';
 import BranchModel from '../schema/Branch.model';
 import { Product, ProductInput } from '../libs/types/product';
-import { CATEGORIES_WITHOUT_LINK } from '../libs/enums/product.enum';
+import { CATEGORIES_WITHOUT_LINK, SUPPLIER_CATEGORIES } from '../libs/enums/product.enum';
 import Errors, { HttpCode, Message } from '../libs/Errors';
 
 class ProductService {
@@ -13,12 +13,12 @@ class ProductService {
         return this.productModel.find({ isActive: true }).sort({ name: 1 }).lean<Product[]>();
     }
 
-    // only what the admin granted to this branch's storage
+    // what the admin granted to this branch's storage, plus every supplier product: those are open to all branches
     async getActiveProductsByBranch(branchId: Types.ObjectId): Promise<Product[]> {
         const branch = await BranchModel.findById(branchId).select('productIds').lean();
-        if (!branch?.productIds?.length) return [];
+        if (!branch) return [];
         return this.productModel
-            .find({ _id: { $in: branch.productIds }, isActive: true })
+            .find({ isActive: true, $or: [{ _id: { $in: branch.productIds ?? [] } }, { category: { $in: SUPPLIER_CATEGORIES } }] })
             .sort({ name: 1 })
             .lean<Product[]>();
     }
