@@ -51,7 +51,7 @@ export interface SessionData {
         orderLink?: string;
         orderNote?: string;
     };
-    broadcast?: { audience: 'EMPLOYEES' | 'MANAGERS'; kind?: 'CLEANING' | 'SUPPLIERS' | 'CUSTOM'; step: 'kind' | 'text' | 'confirm'; text?: string };   // admin writing a message to employees or managers
+    broadcast?: { audience: 'EMPLOYEES' | 'MANAGERS'; kind?: 'CLEANING' | 'SUPPLIERS' | 'CUSTOM'; step: 'kind' | 'suppliers' | 'text' | 'confirm'; text?: string; suppliers?: string[] };   // admin writing a message to employees or managers
     guestFlow?: { step: 'name' | 'access' | 'products' | 'confirm'; name?: string; supplierIds: string[]; productIds: string[]; page: number };   // admin creating a guest restaurant
     guestRename?: { branchId: string };   // admin renaming one
     editProduct?: { productId: string; field: 'name' | 'link' | 'note' | 'photo' | 'driver'; cardMessageId?: number };   // admin editing one storage product

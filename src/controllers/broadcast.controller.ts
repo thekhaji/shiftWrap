@@ -6,9 +6,10 @@ import ProductService from '../models/Product.service';
 import CleaningService from '../models/Cleaning.service';
 import { isAdmin } from '../libs/utils/permission';
 import { currentWeekStartSeoul } from '../libs/utils/date';
-import { branchesWithoutCleaningReport, Recipient, supplierLines, uniqueRecipients } from '../libs/utils/broadcast';
+import { branchesWithoutCleaningReport, Recipient, SUPPLIERS, supplierLines, uniqueRecipients } from '../libs/utils/broadcast';
 import { allLabels, allMenuLabels, DEFAULT_LANG, Lang, t } from '../libs/i18n';
-import { broadcastAudienceView, broadcastConfirmView, broadcastKindView } from '../views/index';
+import { broadcastAudienceView, broadcastConfirmView, broadcastKindView, broadcastSuppliersView } from '../views/index';
+import { ProductCategory, SUPPLIER_CATEGORY_NAMES } from '../libs/enums/product.enum';
 
 const memberService = new MemberService();
 const branchService = new BranchService();
@@ -77,8 +78,8 @@ export function broadcastController(bot: Bot<MyContext>) {
             };
         }
 
-        // suppliers: every branch can order every supplier product, so everybody gets the same list
-        const lines = supplierLines(await productService.getAllActiveProducts());
+        // suppliers: only the ones the admin ticked; every branch can order all their products, so everybody gets the same list
+        const lines = supplierLines(await productService.getAllActiveProducts(), (b.suppliers ?? []) as ProductCategory[]);
         if (lines.length === 0) return { empty: 'bc.suppliersNone' };
         const recipients = uniqueRecipients(await managersWithBranch());
         if (recipients.length === 0) return { empty: 'bc.nobody' };
@@ -156,7 +157,58 @@ export function broadcastController(bot: Bot<MyContext>) {
             await ctx.editMessageText(t(ctx.lang, 'bc.askText')).catch(() => {});
             return;
         }
+        if (b.kind === 'SUPPLIERS') {
+            b.step = 'suppliers';
+            b.suppliers = [];
+            await showSuppliers(ctx);
+            return;
+        }
         await showPreview(ctx, false);
+    });
+
+    // the suppliers that have products, to tick
+    async function showSuppliers(ctx: MyContext) {
+        const products = await productService.getAllActiveProducts();
+        const available = SUPPLIERS.map(c => ({ key: c as string, name: SUPPLIER_CATEGORY_NAMES[c]!, products: products.filter(p => p.category === c).length })).filter(x => x.products > 0);
+        if (available.length === 0) {
+            ctx.session.broadcast = undefined;
+            await ctx.editMessageText(t(ctx.lang, 'bc.suppliersNone')).catch(() => {});
+            return;
+        }
+        const view = broadcastSuppliersView(ctx.lang, available, new Set(ctx.session.broadcast!.suppliers));
+        await ctx.editMessageText(view.text, { reply_markup: view.keyboard }).catch(() => {});
+    }
+
+    bot.callbackQuery(/^bc_s:/, async (ctx) => {
+        const b = ctx.session.broadcast;
+        if (!(await adminCallback(ctx))) return;
+        if (!b || b.step !== 'suppliers') return ctx.answerCallbackQuery({ text: t(ctx.lang, 'xo.expired') });
+        const key = ctx.callbackQuery.data.split(':')[1];
+        if (!SUPPLIERS.includes(key as ProductCategory)) return ctx.answerCallbackQuery();
+        const chosen = b.suppliers ?? [];
+        b.suppliers = chosen.includes(key) ? chosen.filter(k => k !== key) : [...chosen, key];
+        await ctx.answerCallbackQuery();
+        await showSuppliers(ctx);
+    });
+
+    bot.callbackQuery('bc_sn', async (ctx) => {
+        const b = ctx.session.broadcast;
+        if (!(await adminCallback(ctx))) return;
+        if (!b || b.step !== 'suppliers') return ctx.answerCallbackQuery({ text: t(ctx.lang, 'xo.expired') });
+        if (!b.suppliers?.length) return ctx.answerCallbackQuery({ text: t(ctx.lang, 'bc.needSupplier'), show_alert: true });
+        await ctx.answerCallbackQuery();
+        await showPreview(ctx, false);
+    });
+
+    bot.callbackQuery('bc_sb', async (ctx) => {
+        const b = ctx.session.broadcast;
+        if (!(await adminCallback(ctx))) return;
+        if (!b) return ctx.answerCallbackQuery({ text: t(ctx.lang, 'xo.expired') });
+        b.step = 'kind';
+        b.kind = undefined;
+        await ctx.answerCallbackQuery();
+        const view = broadcastKindView(ctx.lang);
+        await ctx.editMessageText(view.text, { reply_markup: view.keyboard }).catch(() => {});
     });
 
     // the admin's own words, for employees or managers

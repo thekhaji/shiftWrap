@@ -8,11 +8,12 @@ export interface Recipient {
     branch?: Branch;
 }
 
-const SUPPLIERS = Object.keys(SUPPLIER_CATEGORY_NAMES) as ProductCategory[];
+export const SUPPLIERS = Object.keys(SUPPLIER_CATEGORY_NAMES) as ProductCategory[];
 
 // Every supplier and its products: all branches can order all of them, so every branch gets the same list.
-export function supplierLines(products: Product[]): { supplier: string; names: string[] }[] {
-    return SUPPLIERS.map(category => ({
+// `only`: the suppliers the admin chose (they deliver on different days); everything when omitted.
+export function supplierLines(products: Product[], only?: ProductCategory[]): { supplier: string; names: string[] }[] {
+    return SUPPLIERS.filter(category => !only || only.includes(category)).map(category => ({
         supplier: SUPPLIER_CATEGORY_NAMES[category]!,
         names: products.filter(p => p.category === category).map(p => p.name),
     })).filter(l => l.names.length > 0);

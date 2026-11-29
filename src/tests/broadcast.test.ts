@@ -20,6 +20,13 @@ test('the supplier message lists every supplier and all its products, the same f
     assert.deepEqual(supplierLines([rice]), []);
 });
 
+test('only the suppliers the admin ticked are in the message', () => {
+    assert.deepEqual(supplierLines(all, [ProductCategory.COREATIVE]), [{ supplier: 'Coreative', names: ['Tahini'] }]);
+    assert.deepEqual(supplierLines(all, [ProductCategory.BOZORAKA, ProductCategory.COREATIVE]).map(l => l.supplier), ['BozorAka', 'Coreative']);
+    assert.deepEqual(supplierLines(all, [ProductCategory.ANTEP_LEE]), []);   // a ticked supplier without products adds nothing
+    assert.deepEqual(supplierLines(all, []), []);
+});
+
 test('only branches that sent none of the three cleaning decks are reminded', () => {
     const a = { _id: new Types.ObjectId(), name: 'A' } as any;
     const b = { _id: new Types.ObjectId(), name: 'B' } as any;

@@ -25,3 +25,11 @@ export function broadcastConfirmView(lang: Lang, text: string) {
     const keyboard = new InlineKeyboard().text(t(lang, 'bc.send'), 'bc_send').text(t(lang, 'common.cancel'), 'bc_x');
     return { text, keyboard };
 }
+
+// the suppliers the managers should order from now: they deliver on different days, so the admin ticks the ones due
+export function broadcastSuppliersView(lang: Lang, suppliers: { key: string; name: string; products: number }[], chosen: Set<string>) {
+    const keyboard = new InlineKeyboard();
+    for (const s of suppliers) keyboard.text(`${chosen.has(s.key) ? '✅' : '⬜'} ${s.name} (${s.products})`, `bc_s:${s.key}`).row();
+    keyboard.text(t(lang, 'bc.continue'), 'bc_sn').row().text(t(lang, 'bs.backShort'), 'bc_sb');
+    return { text: t(lang, 'bc.pickSuppliers'), keyboard };
+}
