@@ -13,6 +13,8 @@ export interface Order {
     requestedBy: Types.ObjectId;
     status: OrderStatus;
     items: OrderItem[];
+    vegetable?: boolean;        // a vegetable order: sent to the branch's vegetable driver, not to the group
+    driverId?: Types.ObjectId;  // the vegetable driver it was sent to
     orderedBy?: Types.ObjectId;
     receivedBy?: Types.ObjectId;
     groupMessageId?: number;    // the message currently shown in the group

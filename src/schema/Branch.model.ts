@@ -16,6 +16,7 @@ const branchSchema = new Schema(
             type: Number,
             required: function (this: { guest?: boolean }) { return !this.guest; }
         },
+        vegetableDriverId: { type: Schema.Types.ObjectId, ref: 'Member' },
         guest: { type: Boolean },                                          // not our branch: it only orders from Express
         guestProductIds: [{ type: Schema.Types.ObjectId, ref: 'ExpressProduct' }],   // the Express products a guest may order
         guestRemoved: { type: Boolean },

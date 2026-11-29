@@ -93,7 +93,7 @@ export function orderMessageView(order: Order, products: Product[], requesterNam
     };
 }
 
-export function productStepView(lang: Lang, step: 'name' | 'category' | 'photo' | 'link' | 'note') {
+export function productStepView(lang: Lang, step: 'name' | 'category' | 'driver' | 'photo' | 'link' | 'note') {
     const keyboard = new InlineKeyboard();
     if (step !== 'name') keyboard.text(t(lang, 'product.skip'), "product_skip");
     keyboard.text(t(lang, 'common.cancel'), "product_cancel");
@@ -107,4 +107,14 @@ export function productCategoryView(lang: Lang) {
     }
     keyboard.text(t(lang, 'common.cancel'), "product_cancel");
     return { text: t(lang, 'product.categoryQ'), keyboard };
+}
+
+// the vegetable order as the driver reads it: the driver's own name for each product, never prices
+export function vegetableOrderView(lang: Lang, branchName: string, requesterName: string, order: Order, products: Product[]) {
+    const byId = new Map(products.map(p => [p._id.toString(), p]));
+    const list = order.items.map((item, i) => {
+        const p = byId.get(item.productId.toString());
+        return `${i + 1}. ${p?.driverName || item.name}${item.qty ? ` × ${item.qty}` : ''}`;
+    }).join('\n');
+    return { text: t(lang, 'veg.order', { branch: branchName, name: requesterName, list }) };
 }

@@ -124,7 +124,8 @@ class AttendanceService {
             {
                 $group: {
                     _id: { $month: '$checkIn' },
-                    total: { $sum: { $multiply: [{ $divide: [{ $subtract: ['$checkOut', '$checkIn'] }, 3600000] }, '$hourlyRate'] } },
+                    // minutes from whole-minute times, like the reports: the paid total matches the wage printed on each sheet
+                    total: { $sum: { $multiply: [{ $divide: [{ $subtract: [{ $floor: { $divide: [{ $toLong: '$checkOut' }, 60000] } }, { $floor: { $divide: [{ $toLong: '$checkIn' }, 60000] } }] }, 60] }, '$hourlyRate'] } },
                 },
             },
         ]);

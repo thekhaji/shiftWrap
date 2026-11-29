@@ -20,7 +20,8 @@ export function storageListView(lang: Lang, products: Product[], page: number) {
         if (current < pages - 1) keyboard.text('▶', `st_l:${current + 1}`);
         keyboard.row();
     }
-    keyboard.text(t(lang, 'st.add'), 'st_add');
+    keyboard.text(t(lang, 'st.add'), 'st_add').row();
+    keyboard.text(t(lang, 'vd.button'), 'vd_l');
     return { text: `${t(lang, 'st.title', { n: products.length })}${products.length ? '' : `\n\n${t(lang, 'st.empty')}`}`, keyboard };
 }
 
@@ -31,12 +32,13 @@ export function storageProductView(lang: Lang, product: Product) {
     const keyboard = new InlineKeyboard()
         .text(t(lang, 'st.btnName'), `st_e:${id}:name`).text(t(lang, 'st.btnCategory'), `st_ec:${id}`).row()
         .text(t(lang, 'st.btnLink'), `st_e:${id}:link`).text(t(lang, 'st.btnNote'), `st_e:${id}:note`).row()
-        .text(t(lang, 'st.btnPhoto'), `st_e:${id}:photo`).text(t(lang, 'st.btnArchive'), `st_x:${id}`).row()
-        .text(t(lang, 'bs.backShort'), 'st_cl');
+        .text(t(lang, 'st.btnPhoto'), `st_e:${id}:photo`).text(t(lang, 'st.btnArchive'), `st_x:${id}`).row();
+    if (product.category === ProductCategory.VEGETABLE) keyboard.text(t(lang, 'st.btnDriverName'), `st_e:${id}:driver`).row();
+    keyboard.text(t(lang, 'bs.backShort'), 'st_cl');
     const text = t(lang, 'st.card', {
         name: product.name, category: t(lang, `cat.${product.category}`),
         link: product.orderLink ?? none, note: product.orderNote ?? none,
-    });
+    }) + (product.category === ProductCategory.VEGETABLE ? `\n${t(lang, 'st.cardDriver', { name: product.driverName || product.name })}` : '');
     return { text, keyboard };
 }
 
@@ -54,7 +56,7 @@ export function productArchiveView(lang: Lang, product: Product) {
     return { text: t(lang, 'st.archiveQ', { name: product.name }), keyboard };
 }
 
-export function productEditPromptView(lang: Lang, field: 'name' | 'link' | 'note' | 'photo') {
+export function productEditPromptView(lang: Lang, field: 'name' | 'link' | 'note' | 'photo' | 'driver') {
     const keyboard = new InlineKeyboard().text(t(lang, 'common.cancel'), 'st_edcancel');
     return { text: t(lang, `st.ask.${field}`), keyboard };
 }

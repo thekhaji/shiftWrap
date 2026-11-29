@@ -6,12 +6,13 @@ import BranchService from '../models/Branch.service';
 import ProductService from '../models/Product.service';
 import OrderService, { MAX_ORDER_QTY } from '../models/Order.service';
 import { ProductCategory } from '../libs/enums/product.enum';
+import { MemberStatus, MemberType } from '../libs/enums/member.enum';
 import { DEFAULT_LANG, allLabels, allMenuLabels, t } from '../libs/i18n';
 import { Order } from '../libs/types/order';
 import { OrderStatus } from '../libs/enums/order.enum';
 import { sendProductPhoto } from '../libs/utils/productPhoto';
 import { hasManagerPermission, isAdmin, isAssistant, isBossOrAdmin, isManagerOf } from '../libs/utils/permission';
-import { productCardView, orderCategoryView, orderControlView, orderMessageView, orderReviewView, storageMenuView } from '../views/index';
+import { productCardView, orderCategoryView, orderControlView, orderMessageView, orderReviewView, storageMenuView, vegetableOrderView } from '../views/index';
 
 const memberService = new MemberService();
 const branchService = new BranchService();
@@ -273,35 +274,56 @@ export function orderController(bot: Bot<MyContext>) {
             return;
         }
         const branch = await branchService.getBranchById(member.branchId);
-        if (!branch?.orderGroupId || !branch.threadIds?.order) {
-            await ctx.answerCallbackQuery({ text: t(ctx.lang, 'order.noGroup'), show_alert: true });
+        if (!branch) {
+            await ctx.answerCallbackQuery({ text: t(ctx.lang, 'common.branchNotFound'), show_alert: true });
             return;
         }
         const draft = await orderService.getOrCreateDraft(member._id, member.branchId);
-        const orders = await orderService.submitDraft(draft._id);
+        const basket = await productService.getProductsByIds(draft.items.map(i => i.productId));
+        // vegetables go to the branch's vegetable driver, never to the group
+        const vegIds = new Set(basket.filter(p => p.category === ProductCategory.VEGETABLE).map(p => p._id.toString()));
+        const hasOthers = draft.items.some(i => !vegIds.has(i.productId.toString()));
+        if (hasOthers && (!branch.orderGroupId || !branch.threadIds?.order)) {
+            await ctx.answerCallbackQuery({ text: t(ctx.lang, 'order.noGroup'), show_alert: true });
+            return;
+        }
+        const driver = vegIds.size > 0 && branch.vegetableDriverId ? await memberService.getMemberById(branch.vegetableDriverId) : null;
+        if (vegIds.size > 0 && (!driver || driver.type !== MemberType.VEG_DRIVER || driver.status !== MemberStatus.ACTIVE)) {
+            await ctx.answerCallbackQuery({ text: t(ctx.lang, 'order.noVegDriver'), show_alert: true });
+            return;
+        }
+        const orders = await orderService.submitDraft(draft._id, vegIds);
         if (orders.length === 0) {
             await ctx.answerCallbackQuery({ text: t(ctx.lang, 'order.selectOne'), show_alert: true });
             return;
         }
 
-        // one group message per product
+        // one group message per product; all the vegetables in one message to the driver
         const failed: Order[] = [];
+        let vegSent = false;
         for (const order of orders) {
             try {
                 const products = await productService.getProductsByIds(order.items.map(i => i.productId));
+                if (order.vegetable) {
+                    const view = vegetableOrderView(driver!.language ?? DEFAULT_LANG, branch.name, member.name, order, products);
+                    await ctx.api.sendMessage(driver!.telegramId, view.text);
+                    await orderService.markVegetableSent(order._id, driver!._id);
+                    vegSent = true;
+                    continue;
+                }
                 const view = orderMessageView(order, products, member.name);
                 // the new order carries the product photo; ordered / received are text only
-                const options = { message_thread_id: branch.threadIds.order, reply_markup: view.keyboard };
+                const options = { message_thread_id: branch.threadIds!.order, reply_markup: view.keyboard };
                 let sent;
                 try {
                     if (!products[0]) throw new Error('no product');
                     sent = await sendProductPhoto(ctx.api, products[0], (photo) => ctx.api.sendPhoto(branch.orderGroupId!, photo, { caption: view.text, ...options }));
                 } catch {
-                    sent = await ctx.api.sendMessage(branch.orderGroupId, view.text, options); // no photo: text
+                    sent = await ctx.api.sendMessage(branch.orderGroupId!, view.text, options); // no photo: text
                 }
                 await orderService.setGroupMessageId(order._id, sent.message_id);
             } catch (err) {
-                console.error("send order to group failed:", err);
+                console.error(order.vegetable ? "send vegetable order to the driver failed:" : "send order to group failed:", err);
                 failed.push(order);
             }
         }
@@ -316,6 +338,7 @@ export function orderController(bot: Bot<MyContext>) {
 
         await clearBasket(ctx);
         await ctx.reply(t(ctx.lang, failed.length > 0 ? 'order.sendFailed' : 'order.sent'));
+        if (vegSent && driver) await ctx.reply(t(ctx.lang, 'order.sentVeg', { driver: driver.name }));
         await ctx.answerCallbackQuery();
     });
 

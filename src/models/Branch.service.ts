@@ -51,6 +51,21 @@ class BranchService {
         await this.branchModel.updateOne({ _id: branchId }, { $unset: { orderGroupId: '', threadIds: '' } });
     }
 
+    // one vegetable driver per branch (a driver can have many branches); null takes the branch away from its driver
+    async setVegetableDriver(branchId: Types.ObjectId, driverId: Types.ObjectId | null): Promise<void> {
+        await this.branchModel.updateOne({ _id: branchId }, driverId ? { $set: { vegetableDriverId: driverId } } : { $unset: { vegetableDriverId: '' } });
+    }
+
+    async getBranchesOfVegDriver(driverId: Types.ObjectId): Promise<Branch[]> {
+        const branches = await this.branchModel.find({ vegetableDriverId: driverId, guest: { $ne: true } }).sort({ name: 1 });
+        return branches.map(b => b.toObject() as Branch);
+    }
+
+    // a driver was removed: their branches have no vegetable driver any more
+    async clearVegDriver(driverId: Types.ObjectId): Promise<void> {
+        await this.branchModel.updateMany({ vegetableDriverId: driverId }, { $unset: { vegetableDriverId: '' } });
+    }
+
     async setCleaningGroup(branchId: Types.ObjectId, chatId: number): Promise<void> {
         await this.branchModel.updateOne({ _id: branchId }, { $set: { cleaningGroupId: chatId } });
     }

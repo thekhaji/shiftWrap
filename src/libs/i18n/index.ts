@@ -1,9 +1,10 @@
 import { uz, TranslationKey } from './uz';
 import { tr } from './tr';
 import { en } from './en';
+import { ko } from './ko';
 import { Message } from '../Errors';
 
-export const LANGUAGES = ['uz', 'tr', 'en'] as const;
+export const LANGUAGES = ['uz', 'tr', 'en', 'ko'] as const;
 export type Lang = typeof LANGUAGES[number];
 export const DEFAULT_LANG: Lang = 'uz';
 
@@ -11,9 +12,10 @@ export const LANGUAGE_NAMES: Record<Lang, string> = {
     uz: "🇺🇿 O'zbekcha",
     tr: '🇹🇷 Türkçe',
     en: '🇬🇧 English',
+    ko: '🇰🇷 한국어',
 };
 
-const dictionaries: Record<Lang, Record<TranslationKey, string>> = { uz, tr, en };
+const dictionaries: Record<Lang, Record<TranslationKey, string>> = { uz, tr, en, ko };
 
 export function isLang(value: unknown): value is Lang {
     return typeof value === 'string' && (LANGUAGES as readonly string[]).includes(value);

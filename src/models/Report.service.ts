@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { Member } from '../libs/types/member';
 import { Attendance } from '../libs/types/attendance';
+import { formatHours, shiftMinutes } from '../libs/utils/time';
 
 class ReportService {
 
@@ -89,7 +90,7 @@ class ReportService {
                 for (const shift of dayShifts.length ? dayShifts : [undefined]) {
                     const from = shift ? new Date(shift.checkIn) : undefined;
                     const to = shift?.checkOut ? new Date(shift.checkOut) : undefined;
-                    const minutes = from && to ? Math.round((to.getTime() - from.getTime()) / 60000) : 0;
+                    const minutes = from && to ? shiftMinutes(from, to) : 0;
                     totalMinutes += minutes;
 
                     const row = sheet.addRow([
@@ -126,7 +127,7 @@ class ReportService {
                 }
 
                 const to = new Date(shift.checkOut);
-                const minutes = Math.round((to.getTime() - from.getTime()) / 60000);
+                const minutes = shiftMinutes(from, to);
                 totalMinutes += minutes;
 
                 // the time of day only, like the file employees submit: a full date-time would show the date too
@@ -159,8 +160,10 @@ class ReportService {
 
         const hoursRow = addSummaryRow(
             'Total Worked Hours',
-            editable ? { formula: `SUM(E${firstDataRow}:E${lastDataRow})`, result: totalMinutes / 1440 } : totalMinutes / 1440,
-            '[h]:mm'
+            // The file to fill in keeps a live formula. The read-only report writes the total as text, "93:57":
+            // a time cell wraps at 24 hours in some viewers (93:57 showed as 21:57); text cannot be misread.
+            editable ? { formula: `SUM(E${firstDataRow}:E${lastDataRow})`, result: totalMinutes / 1440 } : formatHours(totalMinutes),
+            editable ? '[h]:mm' : undefined
         );
         addSummaryRow('Wage for per hour', member.hourlyRate ?? 'N/A');
         const wage = Math.round((totalMinutes / 60) * (member.hourlyRate ?? 0));

@@ -18,6 +18,13 @@ class InviteService {
         return token;
     }
 
+    // a vegetable driver: assigned to branches by the admin afterwards
+    async createVegDriverInvite(createdBy: Types.ObjectId): Promise<string> {
+        const token = crypto.randomBytes(16).toString('base64url');
+        await BossInviteModel.create({ token, createdBy, role: 'VEG_DRIVER', expiresAt: new Date(Date.now() + INVITE_TTL_MS) });
+        return token;
+    }
+
     // the owner of a guest restaurant joins with this link
     async createGuestInvite(createdBy: Types.ObjectId, guestBranchId: Types.ObjectId): Promise<string> {
         const token = crypto.randomBytes(16).toString('base64url');

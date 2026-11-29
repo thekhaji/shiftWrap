@@ -22,7 +22,7 @@ const memberSchema = new Schema({
     },
     language: {
         type: String,
-        enum: ['uz', 'tr', 'en'],
+        enum: ['uz', 'tr', 'en', 'ko'],
         default: 'uz'
     },
     type: { 

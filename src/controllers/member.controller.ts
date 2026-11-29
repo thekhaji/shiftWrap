@@ -44,7 +44,8 @@ export function memberController(bot: Bot<MyContext>) {
         // t.me/<bot>?start=boss_<token>, ?start=driver_<token> or ?start=guest_<token>
         const token = ctx.match.startsWith('boss_') ? ctx.match.slice('boss_'.length)
             : ctx.match.startsWith('driver_') ? ctx.match.slice('driver_'.length)
-            : ctx.match.startsWith('guest_') ? ctx.match.slice('guest_'.length) : undefined;
+            : ctx.match.startsWith('guest_') ? ctx.match.slice('guest_'.length)
+            : ctx.match.startsWith('vdriver_') ? ctx.match.slice('vdriver_'.length) : undefined;
         if (token) {
             const peeked = await inviteService.peek(token);
             if (!peeked) {
@@ -60,9 +61,11 @@ export function memberController(bot: Bot<MyContext>) {
                 if (invite) {
                     const promoted = invite.role === 'DRIVER'
                         ? await memberService.makeDriver(member.telegramId)
-                        : await memberService.promoteToBoss(member.telegramId);
+                        : invite.role === 'VEG_DRIVER'
+                            ? await memberService.makeVegDriver(member.telegramId)
+                            : await memberService.promoteToBoss(member.telegramId);
                     const view = await mainMenuView(promoted);
-                    await ctx.reply(`${t(promoted.language ?? ctx.lang, promoted.type === MemberType.DRIVER ? 'invite.driverAdded' : 'invite.promoted')}\n${view.text}`, { reply_markup: view.keyboard });
+                    await ctx.reply(`${t(promoted.language ?? ctx.lang, promoted.type === MemberType.DRIVER ? 'invite.driverAdded' : promoted.type === MemberType.VEG_DRIVER ? 'invite.vegDriverAdded' : 'invite.promoted')}\n${view.text}`, { reply_markup: view.keyboard });
                     return;
                 }
             }
@@ -111,6 +114,7 @@ export function memberController(bot: Bot<MyContext>) {
             return;
         }
         const isDriver = invite?.role === 'DRIVER';
+        const isVegDriver = invite?.role === 'VEG_DRIVER';
         const isGuest = invite?.role === 'GUEST' && !!invite.guestBranchId;
         if (isGuest && !(await guestService.getGuest(invite!.guestBranchId!))) {
             await inviteService.release(inviteToken!);   // the restaurant was removed meanwhile
@@ -125,7 +129,7 @@ export function memberController(bot: Bot<MyContext>) {
             username: ctx.from.username,
             phone: ctx.message.contact.phone_number,
             language: ctx.session.lang ?? ctx.lang,
-            type: configuredAdmin ? MemberType.ADMIN : isDriver ? MemberType.DRIVER : isGuest ? MemberType.USER : inviteToken ? MemberType.BOSS : MemberType.USER,
+            type: configuredAdmin ? MemberType.ADMIN : isDriver ? MemberType.DRIVER : isVegDriver ? MemberType.VEG_DRIVER : isGuest ? MemberType.USER : inviteToken ? MemberType.BOSS : MemberType.USER,
             status: configuredAdmin || inviteToken ? MemberStatus.ACTIVE : MemberStatus.PENDING,
         };
 

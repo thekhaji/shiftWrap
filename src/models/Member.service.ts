@@ -157,6 +157,30 @@ class MemberService {
         return member.toObject() as Member;
     }
 
+    // a vegetable driver: no branch of their own; the admin assigns branches to them
+    async makeVegDriver(telegramId: number): Promise<Member> {
+        const member = await this.memberModel.findOneAndUpdate(
+            { telegramId },
+            { type: MemberType.VEG_DRIVER, status: MemberStatus.ACTIVE, $unset: { branchId: '', managerRole: '', panel: '' } },
+            { new: true }
+        );
+        if (!member) throw new Errors(HttpCode.NOT_FOUND, Message.NO_DATA_FOUND);
+        return member.toObject() as Member;
+    }
+
+    // no longer a vegetable driver: back to a plain, inactive member with no branch
+    async removeVegDriver(memberId: Types.ObjectId): Promise<Member | null> {
+        return this.memberModel.findOneAndUpdate(
+            { _id: memberId, type: MemberType.VEG_DRIVER },
+            { type: MemberType.USER, status: MemberStatus.INACTIVE, $unset: { branchId: '', managerRole: '', panel: '' } },
+            { new: true }
+        ).lean<Member>();
+    }
+
+    async getVegDrivers(): Promise<Member[]> {
+        return this.memberModel.find({ type: MemberType.VEG_DRIVER, status: MemberStatus.ACTIVE }).sort({ name: 1 }).lean<Member[]>();
+    }
+
     async getDrivers(): Promise<Member[]> {
         return this.memberModel.find({ type: MemberType.DRIVER, status: MemberStatus.ACTIVE }).sort({ name: 1 }).lean<Member[]>();
     }

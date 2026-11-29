@@ -18,7 +18,7 @@ const imageService = new ProductImageService();
 // tapping a main-menu button cancels an unfinished add-product flow
 const MENU_LABELS = allMenuLabels();
 
-type Step = 'name' | 'category' | 'photo' | 'link' | 'note';
+type Step = 'name' | 'category' | 'driver' | 'photo' | 'link' | 'note';
 
 export function productController(bot: Bot<MyContext>) {
 
@@ -40,7 +40,7 @@ export function productController(bot: Bot<MyContext>) {
             await ctx.reply(t(ctx.lang, 'product.failedStart'));
             return;
         }
-        if (!w.orderLink && !w.orderNote) {
+        if (w.category !== ProductCategory.VEGETABLE && !w.orderLink && !w.orderNote) {
             await ctx.reply(t(ctx.lang, 'product.needOne'));
             await askStep(ctx, 'link');
             return;
@@ -50,6 +50,7 @@ export function productController(bot: Bot<MyContext>) {
                 name: w.name,
                 category: w.category,
                 imageFileId: w.imageFileId,
+                driverName: w.driverName,
                 orderLink: w.orderLink,
                 orderNote: w.orderNote,
             });
@@ -145,14 +146,14 @@ export function productController(bot: Bot<MyContext>) {
         if (!(await adminCallback(ctx))) return;
         const [, id, field] = ctx.callbackQuery.data.split(':');
         const product = await productService.getProduct(id);
-        if (!product || !['name', 'link', 'note', 'photo'].includes(field)) {
+        if (!product || !['name', 'link', 'note', 'photo', 'driver'].includes(field) || (field === 'driver' && product.category !== ProductCategory.VEGETABLE)) {
             await ctx.answerCallbackQuery({ text: t(ctx.lang, 'common.errorShort') });
             return;
         }
         await ctx.answerCallbackQuery();
         ctx.session.addProduct = undefined;
-        ctx.session.editProduct = { productId: id, field: field as 'name' | 'link' | 'note' | 'photo', cardMessageId: ctx.callbackQuery.message?.message_id };
-        const view = productEditPromptView(ctx.lang, field as 'name' | 'link' | 'note' | 'photo');
+        ctx.session.editProduct = { productId: id, field: field as 'name' | 'link' | 'note' | 'photo' | 'driver', cardMessageId: ctx.callbackQuery.message?.message_id };
+        const view = productEditPromptView(ctx.lang, field as 'name' | 'link' | 'note' | 'photo' | 'driver');
         await ctx.reply(view.text, { reply_markup: view.keyboard });
     });
 
@@ -239,6 +240,8 @@ export function productController(bot: Bot<MyContext>) {
             await ctx.reply(t(ctx.lang, 'product.sendPhoto'));
         } else if (edit.field === 'name') {
             if (text) await applyEdit(ctx, { name: text.slice(0, 80) });
+        } else if (edit.field === 'driver') {
+            if (text) await applyEdit(ctx, { driverName: text.slice(0, 60) });
         } else if (edit.field === 'link') {
             if (!/^https?:\/\//i.test(text)) await ctx.reply(t(ctx.lang, 'product.linkFormat'));
             else await applyEdit(ctx, { orderLink: text });
@@ -263,7 +266,8 @@ export function productController(bot: Bot<MyContext>) {
         const cat = ctx.callbackQuery.data.split(':')[1] as ProductCategory;
         if (!Object.values(ProductCategory).includes(cat)) return;
         w.category = cat;
-        await askStep(ctx, 'photo');
+        // a vegetable has a second name for the driver; it needs no link or note
+        await askStep(ctx, cat === ProductCategory.VEGETABLE ? 'driver' : 'photo');
     });
 
     // text answers: name, link, note
@@ -280,6 +284,9 @@ export function productController(bot: Bot<MyContext>) {
         if (w.step === 'name') {
             w.name = text;
             await askStep(ctx, 'category');
+        } else if (w.step === 'driver') {
+            w.driverName = text.slice(0, 60);
+            await askStep(ctx, 'photo');
         } else if (w.step === 'category') {
             await ctx.reply(t(ctx.lang, 'product.useButtons'));
         } else if (w.step === 'photo') {
@@ -301,14 +308,19 @@ export function productController(bot: Bot<MyContext>) {
         const w = ctx.session.addProduct;
         if (!w || w.step !== 'photo') return next();
         w.imageFileId = ctx.message.photo[ctx.message.photo.length - 1].file_id;
-        await askStep(ctx, 'link');
+        if (w.category === ProductCategory.VEGETABLE) await finish(ctx);
+        else await askStep(ctx, 'link');
     });
 
     bot.callbackQuery("product_skip", async (ctx) => {
         const w = ctx.session.addProduct;
         await ctx.answerCallbackQuery();
         if (!w) return;
-        if (w.step === 'photo') await askStep(ctx, 'link');
+        if (w.step === 'driver') await askStep(ctx, 'photo');   // the driver sees the same name
+        else if (w.step === 'photo') {
+            if (w.category === ProductCategory.VEGETABLE) await finish(ctx);
+            else await askStep(ctx, 'link');
+        }
         else if (w.step === 'link') await askStep(ctx, 'note');
         else if (w.step === 'note') await finish(ctx);
     });

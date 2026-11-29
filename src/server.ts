@@ -30,6 +30,7 @@ import { cleaningController } from './controllers/cleaning.controller';
 import ExpressService from './models/Express.service';
 import ProductImageService from './models/ProductImage.service';
 import { guestController } from './controllers/guest.controller';
+import { vegDriverController } from './controllers/vegdriver.controller';
 import { expressController, startExpressConfirmations, startExpressReminders } from './controllers/express.controller';
 
 export interface SessionData {
@@ -39,7 +40,8 @@ export interface SessionData {
     editingMemberTelegramId?: number;
     editingField?: EditableMemberField;
     addProduct?: {
-        step: 'name' | 'category' | 'photo' | 'link' | 'note';
+        step: 'name' | 'category' | 'driver' | 'photo' | 'link' | 'note';
+        driverName?: string;
         name?: string;
         category?: ProductCategory;
         imageFileId?: string;
@@ -48,7 +50,7 @@ export interface SessionData {
     };
     guestFlow?: { step: 'name' | 'access' | 'products' | 'confirm'; name?: string; supplierIds: string[]; productIds: string[]; page: number };   // admin creating a guest restaurant
     guestRename?: { branchId: string };   // admin renaming one
-    editProduct?: { productId: string; field: 'name' | 'link' | 'note' | 'photo'; cardMessageId?: number };   // admin editing one storage product
+    editProduct?: { productId: string; field: 'name' | 'link' | 'note' | 'photo' | 'driver'; cardMessageId?: number };   // admin editing one storage product
     cleaning?: {
         place: CleaningPlace;
         albumId?: string;                                   // media_group_id of the album being collected
@@ -106,6 +108,7 @@ async function main() {
     payrollController(bot);
     expressController(bot);
     guestController(bot);
+    vegDriverController(bot);
 
     await memberService.ensureAdmins(adminTelegramIds());
     startMenuSync(bot);

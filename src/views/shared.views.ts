@@ -44,7 +44,7 @@ async function mainMenuKeyboard(member?: Member) {
     }
 
     // a driver only receives Express orders: nothing to tap but the language
-    if (member?.type === "DRIVER") return new Keyboard().text(t(lang, 'menu.language')).resized().persistent();
+    if (member?.type === "DRIVER" || member?.type === "VEG_DRIVER") return new Keyboard().text(t(lang, 'menu.language')).resized().persistent();
 
     // the owner of a guest restaurant: Express order (while it has access) and the language, nothing else
     if (member && hasManagerPermission(member) && await branchIsGuest(member.branchId)) {

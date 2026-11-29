@@ -9,6 +9,7 @@ const productSchema = new Schema<Product>(
         imageReference: { type: String },   // path of the photo inside the server's uploads folder
         category: { type: String, enum: Object.values(ProductCategory), required: true },
         code: { type: String },
+        driverName: { type: String, trim: true },   // vegetables: what the driver calls it
         orderLink: { type: String },
         orderNote: { type: String },
         isActive: { type: Boolean, default: true },

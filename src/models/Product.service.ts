@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import ProductModel from '../schema/Product.model';
 import BranchModel from '../schema/Branch.model';
 import { Product, ProductInput } from '../libs/types/product';
+import { ProductCategory } from '../libs/enums/product.enum';
 import Errors, { HttpCode, Message } from '../libs/Errors';
 
 class ProductService {
@@ -32,7 +33,7 @@ class ProductService {
     }
 
     // admin edit of one field; the photo is only a Telegram file_id, never the image itself
-    async updateProduct(id: string, patch: Partial<Pick<Product, 'name' | 'category' | 'imageFileId' | 'orderLink' | 'orderNote'>>): Promise<Product | null> {
+    async updateProduct(id: string, patch: Partial<Pick<Product, 'name' | 'category' | 'imageFileId' | 'orderLink' | 'orderNote' | 'driverName'>>): Promise<Product | null> {
         if (patch.orderLink && !/^https?:\/\//i.test(patch.orderLink)) throw new Errors(HttpCode.BAD_REQUEST, Message.CREATE_FAILED);
         try {
             return await this.productModel.findOneAndUpdate({ _id: id, isActive: true }, { $set: patch }, { new: true }).lean<Product>();
@@ -49,7 +50,8 @@ class ProductService {
     }
 
     async createProduct(input: ProductInput): Promise<Product> {
-        if (!input.orderLink && !input.orderNote) {
+        // a vegetable has no link or note: the driver buys it daily
+        if (input.category !== ProductCategory.VEGETABLE && !input.orderLink && !input.orderNote) {
             throw new Errors(HttpCode.BAD_REQUEST, Message.CREATE_FAILED); // needs a hint how to buy it
         }
         if (input.orderLink && !/^https?:\/\//i.test(input.orderLink)) {

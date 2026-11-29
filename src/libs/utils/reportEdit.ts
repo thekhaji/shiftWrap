@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { Types } from 'mongoose';
+import { shiftMinutes } from './time';
 
 const MAX_SHIFT_MINUTES = 20 * 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -119,7 +120,7 @@ export function buildPlan(
     const result: { start: Date; end?: Date; row: number }[] = [];
 
     for (const s of shifts) {
-        if (s.checkOut) plan.minutesBefore += Math.round((new Date(s.checkOut).getTime() - new Date(s.checkIn).getTime()) / 60000);
+        if (s.checkOut) plan.minutesBefore += shiftMinutes(s.checkIn, s.checkOut);
     }
 
     // start/end of an edited row; the end rolls over to the next day for night shifts
@@ -201,7 +202,7 @@ export function buildPlan(
     }
     if (errors.length > 0) return { errors };
 
-    plan.minutesAfter = result.reduce((sum, r) => sum + (r.end ? Math.round((r.end.getTime() - r.start.getTime()) / 60000) : 0), 0);
+    plan.minutesAfter = result.reduce((sum, r) => sum + (r.end ? shiftMinutes(r.start, r.end) : 0), 0);
     plan.changeCount = plan.updates.length + plan.creates.length + plan.deletes.length;
     return { plan };
 }

@@ -3,7 +3,8 @@ export enum MemberType{
     MANAGER = 'MANAGER',
     BOSS = 'BOSS',
     ADMIN = 'ADMIN',
-    DRIVER = 'DRIVER',   // invited by the admin; belongs to an Express branch and receives its orders
+    DRIVER = 'DRIVER',   // invited by the admin; receives the orders of every Express branch
+    VEG_DRIVER = 'VEG_DRIVER',   // invited by the admin; receives the vegetable orders of the branches assigned to them
 }
 
 // A branch has one MAIN manager and one ASSISTANT. A manager without a role (created before

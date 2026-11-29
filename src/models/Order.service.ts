@@ -62,7 +62,8 @@ class OrderService {
 
     // DRAFT -> one ORDER per product, so the boss can mark each product separately.
     // The basket is consumed; returns [] if it was empty or already submitted.
-    async submitDraft(draftId: Types.ObjectId): Promise<Order[]> {
+    // `vegetableIds`: the products that go to the vegetable driver; together they become ONE order (vegetable: true)
+    async submitDraft(draftId: Types.ObjectId, vegetableIds: Set<string> = new Set()): Promise<Order[]> {
         const draft = await this.orderModel.findOneAndDelete({
             _id: draftId,
             status: OrderStatus.DRAFT,
@@ -70,14 +71,12 @@ class OrderService {
         }).lean<Order>();
         if (!draft) return [];
 
-        const docs = await this.orderModel.insertMany(
-            draft.items.map(item => ({
-                branchId: draft.branchId,
-                requestedBy: draft.requestedBy,
-                status: OrderStatus.ORDER,
-                items: [item],
-            }))
-        );
+        const veg = draft.items.filter(i => vegetableIds.has(i.productId.toString()));
+        const rest = draft.items.filter(i => !vegetableIds.has(i.productId.toString()));
+        const docs = await this.orderModel.insertMany([
+            ...rest.map(item => ({ branchId: draft.branchId, requestedBy: draft.requestedBy, status: OrderStatus.ORDER, items: [item] })),
+            ...(veg.length ? [{ branchId: draft.branchId, requestedBy: draft.requestedBy, status: OrderStatus.ORDER, vegetable: true, items: veg }] : []),
+        ]);
         return docs.map(d => d.toObject() as Order);
     }
 
@@ -112,6 +111,11 @@ class OrderService {
             { status: OrderStatus.ORDERED, orderedBy: memberId },
             { new: true }
         ).lean<Order>();
+    }
+
+    // a vegetable order reached the driver: it is done, there is no group message to follow
+    async markVegetableSent(orderId: Types.ObjectId, driverId: Types.ObjectId): Promise<void> {
+        await this.orderModel.updateOne({ _id: orderId, status: OrderStatus.ORDER }, { status: OrderStatus.ORDERED, driverId });
     }
 
     // cancel a new order (before anyone marked it ordered); null = it already moved on or was cancelled

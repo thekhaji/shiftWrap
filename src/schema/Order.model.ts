@@ -15,6 +15,8 @@ const orderSchema = new Schema<Order>(
                 qty: { type: Number, min: 1, max: 9999 },
             },
         ],
+        vegetable: { type: Boolean },
+        driverId: { type: Schema.Types.ObjectId, ref: 'Member' },
         orderedBy: { type: Schema.Types.ObjectId, ref: 'Member' },
         receivedBy: { type: Schema.Types.ObjectId, ref: 'Member' },
         groupMessageId: { type: Number },
