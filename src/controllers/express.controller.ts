@@ -67,7 +67,7 @@ async function deliverOrder(api: Api, supplier: Branch, order: ExpressOrder): Pr
     if (supplier.expressGroupId !== undefined) {
         const view = await noticeFor(DEFAULT_LANG, order);
         inGroup = await api.sendMessage(supplier.expressGroupId, view.text, { reply_markup: view.keyboard })
-            .then(() => true)
+            .then(async (sent) => { await expressService.setGroupMessage(order._id, supplier.expressGroupId!, sent.message_id); return true; })
             .catch((err) => { console.error(`express order to group ${supplier.expressGroupId} failed:`, err); return false; });
     }
     if (!inGroup) for (const m of await staffOf(supplier._id)) await sendExpressNotice(api, m, order);
@@ -580,7 +580,8 @@ export function expressController(bot: Bot<MyContext>) {
 
     // =============== the Express branch: tag who sends, they send ===============
 
-    const isSupplierStaff = (m: Member, order: ExpressOrder) => isBossOrAdmin(m) || isManagerOf(m, order.supplierBranchId.toString());
+    // only the manager (and assistant) of the Express branch assigns: not bosses, admins, or anyone else in the group
+    const isSupplierStaff = (m: Member, order: ExpressOrder) => isManagerOf(m, order.supplierBranchId.toString());
     const isOrderingStaff = (m: Member, order: ExpressOrder) => isManagerOf(m, order.orderBranchId.toString());
 
     async function loadOrder(ctx: MyContext, id: string) {
@@ -601,7 +602,7 @@ export function expressController(bot: Bot<MyContext>) {
             await ctx.answerCallbackQuery({ text: t(ctx.lang, 'common.noPermissionShort') });
             return;
         }
-        if (order.status !== ExpressOrderStatus.NEW && order.status !== ExpressOrderStatus.ASSIGNED) {
+        if (order.status !== ExpressOrderStatus.NEW) {   // somebody is already assigned
             await ctx.answerCallbackQuery({ text: t(ctx.lang, 'xe.alreadyDone'), show_alert: true });
             return;
         }
@@ -633,6 +634,12 @@ export function expressController(bot: Bot<MyContext>) {
         }
         await ctx.answerCallbackQuery();
         await ctx.editMessageText(t(ctx.lang, 'xe.tagged', { name: assignee.name })).catch(() => {});
+        // the order message in the group: the Tag button disappears and it says who is responsible
+        if (assigned.groupChatId !== undefined && assigned.groupMessageId !== undefined) {
+            const updated = await noticeFor(DEFAULT_LANG, assigned);
+            await ctx.api.editMessageText(assigned.groupChatId, assigned.groupMessageId, updated.text, { reply_markup: updated.keyboard })
+                .catch((err) => console.error("editing the express order message failed:", err.description ?? err.message));
+        }
         const branch = await branchService.getBranchById(assigned.orderBranchId);
         const view = expressTaskView(assignee.language ?? DEFAULT_LANG, assigned, branch?.name ?? '—');
         await ctx.api.sendMessage(assignee.telegramId, view.text)

@@ -18,6 +18,8 @@ const expressOrderSchema = new Schema(
             qty: { type: Number, required: true, min: 1 },
         }],
         status: { type: String, enum: ExpressOrderStatus, default: ExpressOrderStatus.NEW },
+        groupChatId: { type: Number },
+        groupMessageId: { type: Number },
         assignedTo: { type: Schema.Types.ObjectId, ref: 'Member' },
         assignedAt: { type: Date },
         draft: [qtyItem],

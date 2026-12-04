@@ -87,3 +87,14 @@ test('a single branch gets one sheet and no summary; odd branch names make valid
     assert.equal(new Set(wb2.worksheets.map(w => w.name.toLowerCase())).size, 3);
     assert.ok(wb2.worksheets.every(w => !/[\\/?*[\]:]/.test(w.name) && w.name.length <= 31));
 });
+
+test('the Tag employee button is only on an order nobody is assigned to', async () => {
+    const { expressNoticeView } = await import('../views/express.views');
+    const base = { _id: new Types.ObjectId(), items, neededDate: new Date(Date.UTC(2026, 11, 7)) } as any;
+    const labels = (status: ExpressOrderStatus, responsible?: string) =>
+        expressNoticeView('en', { ...base, status }, { branch: 'Seoul 1', requester: 'Jiho', responsible });
+    assert.deepEqual(labels(ExpressOrderStatus.NEW).keyboard.inline_keyboard.flat().map(b => b.text), ['👤 Tag employee']);
+    const assigned = labels(ExpressOrderStatus.ASSIGNED, 'Murat');
+    assert.equal(assigned.keyboard.inline_keyboard.flat().length, 0);       // no button any more
+    assert.match(assigned.text, /Responsible: Murat/);                       // the message says who
+});

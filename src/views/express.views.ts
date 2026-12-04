@@ -211,9 +211,7 @@ export function expressReviewView(lang: Lang, supplierName: string, date: Date, 
 // what the Express manager and assistants receive; Tag employee stays until it is sent
 export function expressNoticeView(lang: Lang, order: ExpressOrder, d: { branch: string; requester: string; responsible?: string }) {
     const keyboard = new InlineKeyboard();
-    if (order.status === ExpressOrderStatus.NEW || order.status === ExpressOrderStatus.ASSIGNED) {
-        keyboard.text(t(lang, 'xe.tag'), `xe_tag:${order._id.toString()}`);
-    }
+    if (order.status === ExpressOrderStatus.NEW) keyboard.text(t(lang, 'xe.tag'), `xe_tag:${order._id.toString()}`);   // gone once someone is assigned
     let text = t(lang, 'xe.new', {
         branch: d.branch, name: d.requester, date: dayLabel(lang, order.neededDate),
         list: listText(order.items, false),

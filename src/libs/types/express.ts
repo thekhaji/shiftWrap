@@ -29,6 +29,8 @@ export interface ExpressOrder {
     neededDate: Date;                   // Seoul wall-clock day, stored like shifts are
     items: ExpressOrderItem[];
     status: ExpressOrderStatus;
+    groupChatId?: number;               // where the order message was posted: edited once someone is assigned
+    groupMessageId?: number;
     assignedTo?: Types.ObjectId;        // the Express employee responsible for sending
     assignedAt?: Date;
     draft?: QtyItem[];                  // quantities being edited right now (sending or confirming)

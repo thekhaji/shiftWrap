@@ -165,10 +165,14 @@ class ExpressService {
             .lean<ExpressOrder[]>();
     }
 
-    // an Express manager tags who is responsible; they can tag someone else until it is sent
+    async setGroupMessage(orderId: Id, chatId: number, messageId: number): Promise<void> {
+        await ExpressOrderModel.updateOne({ _id: orderId }, { $set: { groupChatId: chatId, groupMessageId: messageId } });
+    }
+
+    // an Express manager tags who is responsible: once, so a second tap (or another manager) cannot assign again
     async assign(orderId: Id, memberId: Id): Promise<ExpressOrder | null> {
         return ExpressOrderModel.findOneAndUpdate(
-            { _id: orderId, status: { $in: [ExpressOrderStatus.NEW, ExpressOrderStatus.ASSIGNED] } },
+            { _id: orderId, status: ExpressOrderStatus.NEW },
             { $set: { status: ExpressOrderStatus.ASSIGNED, assignedTo: memberId, assignedAt: nowInSeoul() }, $unset: { draft: '' } },
             { new: true }
         ).lean<ExpressOrder>();
