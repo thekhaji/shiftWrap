@@ -48,3 +48,12 @@ test('the printed rows add up to the printed total, and the wage follows from it
     editable.worksheets[0].eachRow(row => { if (row.getCell(1).value === 'Total Worked Hours') formula = (row.getCell(5).value as any)?.formula; });
     assert.match(String(formula), /^SUM\(E\d+:E\d+\)$/);
 });
+
+test('the manager submitting for an employee gets texts in every language', async () => {
+    const { t } = await import('../libs/i18n');
+    for (const lang of ['uz', 'tr', 'en', 'ko'] as const) {
+        assert.ok(t(lang, 'sub.captionFor', { name: 'Jiho', month: 'Nov', year: 2026, branch: 'Seoul 1' }).includes('Jiho'), lang);
+        assert.ok(t(lang, 'sub.submittedFor', { name: 'Jiho', hours: '93:57' }).includes('93:57'), lang);
+        assert.ok(t(lang, 'sub.forEmployee', { month: 'Nov', year: 2026, hours: '93:57' }).includes('93:57'), lang);
+    }
+});

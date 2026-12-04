@@ -62,7 +62,7 @@ export interface SessionData {
     };
     lastCleaningAlbumId?: string;  // saved album; its leftover photos are ignored
     bossInvite?: string;           // valid invite token, carried from /start until the phone is shared
-    submitReport?: { branchId: string; year: number; month: number; plan?: ShiftPlan };  // report being checked before submit
+    submitReport?: { branchId: string; year: number; month: number; plan?: ShiftPlan; forMemberId?: string };  // report being checked before submit
     expressProduct?: { branchId: string; step: 'name' | 'price'; name?: string; productId?: string };   // admin adding / repricing an Express product
     expressOrder?: { supplierId: string; qty: Record<string, number>; date?: string };                   // an Express order being put together
     lang?: Lang;                   // chosen before registration finishes

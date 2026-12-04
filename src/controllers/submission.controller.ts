@@ -43,8 +43,9 @@ export async function checkReady(api: Api, branchId: Types.ObjectId, branchName:
     }
 }
 
-// every employee of the branch has submitted: bosses and admins get the payroll report
-async function notifyBossesReady(api: Api, branchName: string, branchId: Types.ObjectId, memberIds: Types.ObjectId[], year: number, month: number) {
+// The finished payroll report of a branch for one month: the Excel file with every employee, and the total to pay.
+export async function payrollReportFor(branchId: Types.ObjectId, year: number, month: number) {
+    const memberIds = await attendanceService.getMemberIdsForBranchAndMonth(branchId, year, month);
     const members = await memberService.getMembersByIds(memberIds);
     const shiftsByMember = new Map<string, Attendance[]>();
     await Promise.all(members.map(async (m) => {
@@ -52,44 +53,66 @@ async function notifyBossesReady(api: Api, branchName: string, branchId: Types.O
     }));
     const file = await reportService.generateBranchReportFile(members, shiftsByMember, year, month);
     const total = (await attendanceService.getMonthlyPayroll(year, branchId))[month - 1];
+    return { file, count: members.length, total };
+}
+
+// every employee of the branch has submitted: bosses and admins get the payroll report
+async function notifyBossesReady(api: Api, branchName: string, branchId: Types.ObjectId, _memberIds: Types.ObjectId[], year: number, month: number) {
+    const { file, count, total } = await payrollReportFor(branchId, year, month);
 
     for (const boss of await memberService.getBossesAndAdmins()) {
         const lang = boss.language ?? DEFAULT_LANG;
         const caption = t(lang, 'sub.ready', {
-            branch: branchName, count: members.length, month: monthNames(lang)[month - 1], year, amount: formatMoney(total),
+            branch: branchName, count, month: monthNames(lang)[month - 1], year, amount: formatMoney(total),
         });
         await api.sendDocument(boss.telegramId, new InputFile(file, `${branchName}_${year}-${month}.xlsx`), { caption })
             .catch((err) => console.error(`payroll ready notice to ${boss.telegramId} failed:`, err));
     }
 }
 
+// Starts the submission steps: the file to check and edit, then send back. The same steps whether an employee
+// submits their own report or their manager does it for them (`onBehalf` is then the manager).
+export async function startSubmission(ctx: MyContext, subject: Member, branchId: Types.ObjectId, year: number, month: number, onBehalf?: Member) {
+    const names = monthNames(ctx.lang);
+    const branch = await branchService.getBranchById(branchId);
+    if (!branch) return;
+    if (await payrollService.isClosed(branchId, year, month)) {
+        await ctx.reply(t(ctx.lang, 'sub.locked', { month: names[month - 1], year }));
+        return;
+    }
+    const shifts = await attendanceService.getShiftsForMemberBranchAndMonth(subject._id, branchId, year, month);
+    if (shifts.length === 0) {
+        await ctx.reply(t(ctx.lang, 'report.noData'));
+        return;
+    }
+
+    const file = await reportService.generateSubmissionFile(subject, shifts, branchId.toString(), year, month);
+    ctx.session.submitReport = { branchId: branchId.toString(), year, month, ...(onBehalf ? { forMemberId: subject._id.toString() } : {}) };
+
+    let caption = onBehalf
+        ? t(ctx.lang, 'sub.captionFor', { name: subject.name, month: names[month - 1], year, branch: branch.name })
+        : t(ctx.lang, 'sub.caption', { month: names[month - 1], year, branch: branch.name });
+    if (!onBehalf && await payrollService.hasSubmitted(subject._id, branchId, year, month)) {
+        caption = `${t(ctx.lang, 'sub.alreadyNote')}\n\n${caption}`;
+    }
+    const keyboard = new InlineKeyboard()
+        .text(t(ctx.lang, 'sub.btnAsIs'), 'sub_as_is')
+        .text(t(ctx.lang, 'common.cancel'), 'sub_cancel');
+    await ctx.replyWithDocument(new InputFile(file, `${subject.name}_${month}_${year}.xlsx`), { caption, reply_markup: keyboard });
+}
+
 export function submissionController(bot: Bot<MyContext>) {
 
-    async function startSubmission(ctx: MyContext, member: Member, branchId: Types.ObjectId, year: number, month: number) {
-        const names = monthNames(ctx.lang);
-        const branch = await branchService.getBranchById(branchId);
-        if (!branch) return;
-        if (await payrollService.isClosed(branchId, year, month)) {
-            await ctx.reply(t(ctx.lang, 'sub.locked', { month: names[month - 1], year }));
-            return;
-        }
-        const shifts = await attendanceService.getShiftsForMemberBranchAndMonth(member._id, branchId, year, month);
-        if (shifts.length === 0) {
-            await ctx.reply(t(ctx.lang, 'report.noData'));
-            return;
-        }
-
-        const file = await reportService.generateSubmissionFile(member, shifts, branchId.toString(), year, month);
-        ctx.session.submitReport = { branchId: branchId.toString(), year, month };
-
-        let caption = t(ctx.lang, 'sub.caption', { month: names[month - 1], year, branch: branch.name });
-        if (await payrollService.hasSubmitted(member._id, branchId, year, month)) {
-            caption = `${t(ctx.lang, 'sub.alreadyNote')}\n\n${caption}`;
-        }
-        const keyboard = new InlineKeyboard()
-            .text(t(ctx.lang, 'sub.btnAsIs'), 'sub_as_is')
-            .text(t(ctx.lang, 'common.cancel'), 'sub_cancel');
-        await ctx.replyWithDocument(new InputFile(file, `${member.name}_${month}_${year}.xlsx`), { caption, reply_markup: keyboard });
+    // Whose report this session is about, and who may submit it: the employee for themselves,
+    // or the branch's manager (a boss or admin) for an employee who has not submitted.
+    async function resolveSubject(ctx: MyContext, state: NonNullable<MyContext['session']['submitReport']>) {
+        const actor = ctx.from ? await memberService.getMemberByTelegramId(ctx.from.id) : null;
+        if (!actor) return null;
+        if (!state.forMemberId) return canSubmit(actor) ? { actor, subject: actor, onBehalf: false } : null;
+        const subject = Types.ObjectId.isValid(state.forMemberId) ? await memberService.getMemberById(new Types.ObjectId(state.forMemberId)) : null;
+        if (!subject || !canSubmit(subject) || actor._id.equals(subject._id)) return null;
+        if (!(isBossOrAdmin(actor) || isSalaryManagerOf(actor, state.branchId))) return null;
+        return { actor, subject, onBehalf: true };
     }
 
     bot.hears(allLabels('menu.submitReport'), async (ctx) => {
@@ -129,8 +152,9 @@ export function submissionController(bot: Bot<MyContext>) {
     bot.on('message:document', async (ctx, next) => {
         const state = ctx.session.submitReport;
         if (!state) return next();
-        const member = await memberService.getMemberByTelegramId(ctx.from.id);
-        if (!canSubmit(member)) return;
+        const who = await resolveSubject(ctx, state);
+        if (!who) return;
+        const member = who.subject;
 
         const doc = ctx.message.document;
         if (!doc.file_name?.toLowerCase().endsWith('.xlsx') || (doc.file_size ?? 0) > MAX_FILE_BYTES) {
@@ -195,29 +219,30 @@ export function submissionController(bot: Bot<MyContext>) {
 
     // submit the report exactly as it is in the database
     bot.callbackQuery('sub_as_is', async (ctx) => {
-        const member = await memberService.getMemberByTelegramId(ctx.from.id);
         const state = ctx.session.submitReport;
-        if (!canSubmit(member) || !state) {
+        const who = state ? await resolveSubject(ctx, state) : null;
+        if (!state || !who) {
             await ctx.answerCallbackQuery({ text: t(ctx.lang, 'sub.expired'), show_alert: true });
             return;
         }
-        const shifts = await attendanceService.getShiftsForMemberBranchAndMonth(member._id, new Types.ObjectId(state.branchId), state.year, state.month);
-        const result = buildPlan([], shifts, state.year, state.month, member.hourlyRate);
+        const shifts = await attendanceService.getShiftsForMemberBranchAndMonth(who.subject._id, new Types.ObjectId(state.branchId), state.year, state.month);
+        const result = buildPlan([], shifts, state.year, state.month, who.subject.hourlyRate);
         if ('errors' in result) return;
         await ctx.answerCallbackQuery();
-        await finalize(ctx, member, result.plan);
+        await finalize(ctx, who, result.plan);
     });
 
     // submit the edited file that was checked a moment ago
     bot.callbackQuery('sub_confirm', async (ctx) => {
-        const member = await memberService.getMemberByTelegramId(ctx.from.id);
-        const plan = ctx.session.submitReport?.plan;
-        if (!canSubmit(member) || !plan) {
+        const state = ctx.session.submitReport;
+        const who = state ? await resolveSubject(ctx, state) : null;
+        const plan = state?.plan;
+        if (!who || !plan) {
             await ctx.answerCallbackQuery({ text: t(ctx.lang, 'sub.expired'), show_alert: true });
             return;
         }
         await ctx.answerCallbackQuery();
-        await finalize(ctx, member, plan);
+        await finalize(ctx, who, plan);
     });
 
     function changeList(plan: ShiftPlan): string {
@@ -232,7 +257,8 @@ export function submissionController(bot: Bot<MyContext>) {
         return managers.length ? managers : await memberService.getBossesAndAdmins();
     }
 
-    async function finalize(ctx: MyContext, member: Member, plan: ShiftPlan) {
+    async function finalize(ctx: MyContext, who: { actor: Member; subject: Member; onBehalf: boolean }, plan: ShiftPlan) {
+        const member = who.subject;
         const state = ctx.session.submitReport!;
         ctx.session.submitReport = undefined; // a second tap on the button finds nothing to submit
         const { year, month } = state;
@@ -247,6 +273,27 @@ export function submissionController(bot: Bot<MyContext>) {
         const branch = await branchService.getBranchById(branchId);
         const branchName = branch?.name ?? '';
         await ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => {});
+
+        if (who.onBehalf) {
+            // the manager is the one who decides: the edits (if any) are applied now and the report counts as approved
+            if (plan.changeCount > 0) {
+                try {
+                    await attendanceService.applyShiftPlan(member._id, branchId, plan, member.hourlyRate);
+                } catch (err) {
+                    console.error("applying the manager's edits failed:", err);
+                    await ctx.reply(t(ctx.lang, 'common.errorShort'));
+                    return;
+                }
+            }
+            await payrollService.saveSubmission({ memberId: member._id, branchId, year, month, status: 'APPROVED', plan, decidedBy: who.actor._id });
+            const total = hours(plan.minutesAfter);
+            await ctx.reply(t(ctx.lang, 'sub.submittedFor', { name: member.name, hours: total }));
+            const lang = member.language ?? DEFAULT_LANG;
+            await ctx.api.sendMessage(member.telegramId, t(lang, 'sub.forEmployee', { month: monthNames(lang)[month - 1], year, hours: total }))
+                .catch((err) => console.error(`submission-for notice to ${member.telegramId} failed:`, err));
+            await checkReady(ctx.api, branchId, branchName, year, month);
+            return;
+        }
 
         if (plan.changeCount > 0) {
             // edits change pay, so a manager decides; nothing is applied until then

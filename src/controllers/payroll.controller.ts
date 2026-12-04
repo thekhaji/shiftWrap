@@ -1,4 +1,4 @@
-import { Bot } from 'grammy';
+import { Bot, InputFile } from 'grammy';
 import { Types } from 'mongoose';
 import { MyContext } from '../server';
 import AttendanceService from '../models/Attendance.service';
@@ -10,7 +10,8 @@ import { hasManagerPermission, hasSalaryAccess, isBossOrAdmin, isSalaryManagerOf
 import { reportMonthSeoul } from '../libs/utils/date';
 import { allLabels, DEFAULT_LANG, monthNames, t } from '../libs/i18n';
 import { buildPlan } from '../libs/utils/reportEdit';
-import { checkReady } from './submission.controller';
+import { formatMoney } from '../libs/utils/payrollChart';
+import { payrollReportFor, startSubmission } from './submission.controller';
 import ExpressService from '../models/Express.service';
 import { sendExpressNotice } from './express.controller';
 import { approvalRequestView, branchPickerView, joinRequestView, payrollStatusView } from '../views/index';
@@ -94,10 +95,28 @@ export function payrollController(bot: Bot<MyContext>) {
         const missing = members
             .filter(m => (statuses.get(m._id.toString()) ?? 'REJECTED') === 'REJECTED' && !(viewerId && m._id.equals(viewerId)))
             .map(m => ({ id: m._id.toString(), name: m.name }));
-        return payrollStatusView(lang, {
+        const closed = await payrollService.isClosed(branchId, year, month);
+        const view = payrollStatusView(lang, {
             branchId: branchId.toString(), branch: branch.name, month, year,
-            lines, done, total: members.length, closed: await payrollService.isClosed(branchId, year, month), missing,
+            lines, done, total: members.length, closed, missing,
         });
+        return { ...view, closed, year, month, branchName: branch.name };
+    }
+
+    // the status message, as it always was; when the month is closed, the payroll file the boss got follows it
+    async function sendStatus(ctx: MyContext, branchId: Types.ObjectId, viewerId: Types.ObjectId) {
+        const view = await statusFor(ctx.lang, branchId, viewerId);
+        if (!view) return;
+        await ctx.reply(view.text, { reply_markup: view.keyboard });
+        if (!view.closed) return;
+        try {
+            const { file, count, total } = await payrollReportFor(branchId, view.year, view.month);
+            await ctx.replyWithDocument(new InputFile(file, `${view.branchName}_${view.year}-${view.month}.xlsx`), {
+                caption: t(ctx.lang, 'sub.ready', { branch: view.branchName, count, month: monthNames(ctx.lang)[view.month - 1], year: view.year, amount: formatMoney(total) }),
+            });
+        } catch (err) {
+            console.error('payroll file for the status screen failed:', err);
+        }
     }
 
     bot.hears(allLabels('menu.payrollStatus'), async (ctx) => {
@@ -108,8 +127,7 @@ export function payrollController(bot: Bot<MyContext>) {
             return;
         }
         if (!isBossOrAdmin(actor)) {
-            const view = await statusFor(ctx.lang, actor.branchId!, actor._id);
-            if (view) await ctx.reply(view.text, { reply_markup: view.keyboard });
+            await sendStatus(ctx, actor.branchId!, actor._id);
             return;
         }
         const { year, month } = reportMonthSeoul();
@@ -123,8 +141,7 @@ export function payrollController(bot: Bot<MyContext>) {
         const branchId = ctx.callbackQuery.data.split(':')[1].split(',')[0];
         // callback data is client-controlled, so check the permission for the requested branch
         if (!actor || !Types.ObjectId.isValid(branchId) || !(isBossOrAdmin(actor) || isSalaryManagerOf(actor, branchId))) return;
-        const view = await statusFor(ctx.lang, new Types.ObjectId(branchId), actor._id);
-        if (view) await ctx.reply(view.text, { reply_markup: view.keyboard });
+        await sendStatus(ctx, new Types.ObjectId(branchId), actor._id);
     });
 
     // let the branch change reports again; it closes again once everyone is approved
@@ -142,8 +159,9 @@ export function payrollController(bot: Bot<MyContext>) {
         if (view) await ctx.editMessageText(view.text, { reply_markup: view.keyboard }).catch(() => {});
     });
 
-    // Someone has not submitted: their manager (or a boss/admin) submits the hours as recorded,
-    // so one forgetful person cannot hold up the whole branch's payroll.
+    // Someone has not submitted: their manager (or a boss/admin) submits for them, with the same steps the employee has:
+    // the bot sends the employee's file, the manager edits it if needed and sends it back, then submits.
+    // One forgetful person cannot hold up the whole branch's payroll.
     bot.callbackQuery(/^ps_force:/, async (ctx) => {
         const actor = await memberService.getMemberByTelegramId(ctx.from.id);
         const [branchId, memberId] = ctx.callbackQuery.data.split(':')[1].split(',');
@@ -157,11 +175,6 @@ export function payrollController(bot: Bot<MyContext>) {
         const memberOid = new Types.ObjectId(memberId);
         const { year, month } = reportMonthSeoul();
 
-        const redraw = async () => {
-            const view = await statusFor(ctx.lang, branchOid, actor._id);
-            if (view) await ctx.editMessageText(view.text, { reply_markup: view.keyboard }).catch(() => {});
-        };
-
         const employee = await memberService.getMemberById(memberOid);
         const required = await attendanceService.getMemberIdsForBranchAndMonth(branchOid, year, month);
         const status = (await payrollService.getStatuses(branchOid, year, month)).get(memberId);
@@ -169,32 +182,11 @@ export function payrollController(bot: Bot<MyContext>) {
             || (status !== undefined && status !== 'REJECTED') || await payrollService.isClosed(branchOid, year, month);
         if (alreadyHandled) {
             await ctx.answerCallbackQuery({ text: t(ctx.lang, 'reg.alreadyHandled'), show_alert: true });
-            await redraw();
+            const view = await statusFor(ctx.lang, branchOid, actor._id);
+            if (view) await ctx.editMessageText(view.text, { reply_markup: view.keyboard }).catch(() => {});
             return;
         }
-
-        const shifts = await attendanceService.getShiftsForMemberBranchAndMonth(memberOid, branchOid, year, month);
-        if (shifts.some(s => !s.checkOut)) {
-            // an open shift is not in the hours: the employee has to fix it themselves
-            await ctx.answerCallbackQuery({ text: t(ctx.lang, 'ps.forceOpenShift', { name: employee.name }), show_alert: true });
-            return;
-        }
-        const result = buildPlan([], shifts, year, month, employee.hourlyRate);
-        if ('errors' in result) {
-            await ctx.answerCallbackQuery({ text: t(ctx.lang, 'common.errorShort'), show_alert: true });
-            return;
-        }
-
-        await payrollService.saveSubmission({ memberId: memberOid, branchId: branchOid, year, month, status: 'APPROVED', plan: result.plan, decidedBy: actor._id });
-        const total = hours(result.plan.minutesAfter);
-        await ctx.answerCallbackQuery({ text: t(ctx.lang, 'ps.forced', { name: employee.name, hours: total }), show_alert: true });
-
-        const lang = employee.language ?? DEFAULT_LANG;
-        await ctx.api.sendMessage(employee.telegramId, t(lang, 'ps.forcedEmployee', { month: monthNames(lang)[month - 1], year, hours: total }))
-            .catch((err) => console.error(`forced submission notice to ${employee.telegramId} failed:`, err));
-
-        await redraw();
-        const branch = await branchService.getBranchById(branchOid);
-        await checkReady(ctx.api, branchOid, branch?.name ?? '', year, month);
+        await ctx.answerCallbackQuery();
+        await startSubmission(ctx, employee, branchOid, year, month, actor);
     });
 }
