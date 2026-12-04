@@ -39,8 +39,36 @@ function canSubmit(member: Member | null): member is Member {
 export async function checkReady(api: Api, branchId: Types.ObjectId, branchName: string, year: number, month: number) {
     const required = await attendanceService.getMemberIdsForBranchAndMonth(branchId, year, month);
     if (await payrollService.markReadyIfComplete(branchId, year, month, required)) {
-        await notifyBossesReady(api, branchName, branchId, required, year, month);
+        await deliverPayrollReport(api, branchId, branchName, year, month);
     }
+}
+
+// Send the finished payroll file to the bosses and admins and remember that it arrived. If it did not (an error, nobody reachable,
+// the bot restarting), the branch stays "not notified" and the retry below sends it again.
+async function deliverPayrollReport(api: Api, branchId: Types.ObjectId, branchName: string, year: number, month: number) {
+    try {
+        const reached = await notifyBossesReady(api, branchName, branchId, year, month);
+        if (reached > 0) await payrollService.markNotified(branchId, year, month);
+        else console.error(`payroll report of ${branchName} ${year}-${month}: no boss or admin could be reached, will retry`);
+    } catch (err) {
+        console.error(`payroll report of ${branchName} ${year}-${month} failed, will retry:`, err);
+    }
+}
+
+// every 10 minutes: closed branches whose file never reached a boss are sent again
+export function startPayrollRetries(bot: Bot<MyContext>) {
+    async function run() {
+        try {
+            for (const p of await payrollService.getUnnotified()) {
+                const branch = await branchService.getBranchById(p.branchId);
+                if (branch) await deliverPayrollReport(bot.api, p.branchId, branch.name, p.year, p.month);
+            }
+        } catch (err) {
+            console.error('payroll retry run failed:', err);
+        }
+    }
+    run();
+    setInterval(run, 10 * 60 * 1000).unref();
 }
 
 // The finished payroll report of a branch for one month: the Excel file with every employee, and the total to pay.
@@ -56,18 +84,22 @@ export async function payrollReportFor(branchId: Types.ObjectId, year: number, m
     return { file, count: members.length, total };
 }
 
-// every employee of the branch has submitted: bosses and admins get the payroll report
-async function notifyBossesReady(api: Api, branchName: string, branchId: Types.ObjectId, _memberIds: Types.ObjectId[], year: number, month: number) {
+// every employee of the branch has submitted: bosses and admins get the payroll report; returns how many received it
+export async function notifyBossesReady(api: Api, branchName: string, branchId: Types.ObjectId, year: number, month: number, recipients?: Member[]): Promise<number> {
     const { file, count, total } = await payrollReportFor(branchId, year, month);
+    let reached = 0;
 
-    for (const boss of await memberService.getBossesAndAdmins()) {
+    for (const boss of recipients ?? await memberService.getBossesAndAdmins()) {
         const lang = boss.language ?? DEFAULT_LANG;
         const caption = t(lang, 'sub.ready', {
             branch: branchName, count, month: monthNames(lang)[month - 1], year, amount: formatMoney(total),
         });
-        await api.sendDocument(boss.telegramId, new InputFile(file, `${branchName}_${year}-${month}.xlsx`), { caption })
-            .catch((err) => console.error(`payroll ready notice to ${boss.telegramId} failed:`, err));
+        const ok = await api.sendDocument(boss.telegramId, new InputFile(file, `${branchName}_${year}-${month}.xlsx`), { caption })
+            .then(() => true)
+            .catch((err) => { console.error(`payroll ready notice to ${boss.telegramId} failed: ${err.description ?? err.message}`); return false; });
+        if (ok) reached++;
     }
+    return reached;
 }
 
 // Starts the submission steps: the file to check and edit, then send back. The same steps whether an employee

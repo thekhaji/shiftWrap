@@ -81,6 +81,16 @@ class PayrollService {
         return new Map(docs.map(d => [d.memberId.toString(), d.status ?? 'APPROVED']));
     }
 
+    // the bosses have the payroll file: no more retries
+    async markNotified(branchId: Types.ObjectId, year: number, month: number): Promise<void> {
+        await PayrollPeriodModel.updateOne({ branchId, year, month }, { $set: { notified: true } });
+    }
+
+    // closed branches whose payroll file never reached a boss or admin (newest first)
+    async getUnnotified(): Promise<{ branchId: Types.ObjectId; year: number; month: number }[]> {
+        return PayrollPeriodModel.find({ notified: false }).sort({ readyAt: -1 }).limit(50).lean<{ branchId: Types.ObjectId; year: number; month: number }[]>();
+    }
+
     // true only for the call that makes the branch ready, so bosses are told exactly once
     async markReadyIfComplete(branchId: Types.ObjectId, year: number, month: number, requiredMemberIds: Types.ObjectId[]): Promise<boolean> {
         if (requiredMemberIds.length === 0) return false;
@@ -90,7 +100,7 @@ class PayrollService {
         if (!requiredMemberIds.every(id => approved.has(id.toString()))) return false;
         const before = await PayrollPeriodModel.findOneAndUpdate(
             { branchId, year, month },
-            { $setOnInsert: { readyAt: new Date() } },
+            { $setOnInsert: { readyAt: new Date(), notified: false } },
             { upsert: true, new: false }
         );
         return before === null;

@@ -29,6 +29,7 @@ import { groupController } from './controllers/group.controller';
 import { cleaningController } from './controllers/cleaning.controller';
 import ExpressService from './models/Express.service';
 import ProductImageService from './models/ProductImage.service';
+import { startPayrollRetries } from './controllers/submission.controller';
 import { startVegetableDispatch, startVegetableReminders } from './controllers/order.controller';
 import { guestController } from './controllers/guest.controller';
 import { broadcastController } from './controllers/broadcast.controller';
@@ -124,6 +125,7 @@ async function main() {
     startExpressReminders(bot);
     startVegetableReminders(bot);
     startVegetableDispatch(bot);
+    startPayrollRetries(bot);
     new ProductImageService().backfill(bot.api).catch((err) => console.error('product image backfill failed:', err));   // photos added before they were kept in the database
 
     // let a deploy or restart finish the update in progress

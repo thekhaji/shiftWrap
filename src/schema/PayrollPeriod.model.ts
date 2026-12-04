@@ -7,6 +7,7 @@ const payrollPeriodSchema = new Schema(
         year: { type: Number, required: true },
         month: { type: Number, required: true },
         readyAt: { type: Date, required: true },
+        notified: { type: Boolean },   // false until a boss or admin has really received the payroll file; periods from before this have no value
     },
     { timestamps: true }
 );
