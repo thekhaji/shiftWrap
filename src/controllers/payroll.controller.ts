@@ -11,7 +11,7 @@ import { reportMonthSeoul } from '../libs/utils/date';
 import { allLabels, DEFAULT_LANG, monthNames, t } from '../libs/i18n';
 import { buildPlan } from '../libs/utils/reportEdit';
 import { formatMoney } from '../libs/utils/payrollChart';
-import { payrollReportFor, startSubmission } from './submission.controller';
+import { checkReady, payrollReportFor, startSubmission } from './submission.controller';
 import ExpressService from '../models/Express.service';
 import { sendExpressNotice } from './express.controller';
 import { approvalRequestView, branchPickerView, joinRequestView, payrollStatusView } from '../views/index';
@@ -142,6 +142,36 @@ export function payrollController(bot: Bot<MyContext>) {
         // callback data is client-controlled, so check the permission for the requested branch
         if (!actor || !Types.ObjectId.isValid(branchId) || !(isBossOrAdmin(actor) || isSalaryManagerOf(actor, branchId))) return;
         await sendStatus(ctx, new Types.ObjectId(branchId), actor._id);
+    });
+
+    // Everyone is confirmed but the month is open: close it now, which also sends the payroll file to the bosses and admins.
+    bot.callbackQuery(/^ps_close:/, async (ctx) => {
+        const actor = await memberService.getMemberByTelegramId(ctx.from.id);
+        const branchId = ctx.callbackQuery.data.split(':')[1];
+        if (!actor || !Types.ObjectId.isValid(branchId) || !(isBossOrAdmin(actor) || isSalaryManagerOf(actor, branchId))) {
+            await ctx.answerCallbackQuery({ text: t(ctx.lang, 'common.noPermissionShort') });
+            return;
+        }
+        const branchOid = new Types.ObjectId(branchId);
+        const branch = await branchService.getBranchById(branchOid);
+        const { year, month } = reportMonthSeoul();
+        await checkReady(ctx.api, branchOid, branch?.name ?? '', year, month);   // closes only if every employee is confirmed
+        const view = await statusFor(ctx.lang, branchOid, actor._id);
+        if (!view || !view.closed) {
+            await ctx.answerCallbackQuery({ text: t(ctx.lang, 'ps.notReady'), show_alert: true });
+            return;
+        }
+        await ctx.answerCallbackQuery({ text: t(ctx.lang, 'ps.closedNow') });
+        await ctx.editMessageText(view.text, { reply_markup: view.keyboard }).catch(() => {});
+        // the file for the person who pressed the button, right under the message
+        try {
+            const { file, count, total } = await payrollReportFor(branchOid, view.year, view.month);
+            await ctx.replyWithDocument(new InputFile(file, `${view.branchName}_${view.year}-${view.month}.xlsx`), {
+                caption: t(ctx.lang, 'sub.ready', { branch: view.branchName, count, month: monthNames(ctx.lang)[view.month - 1], year: view.year, amount: formatMoney(total) }),
+            });
+        } catch (err) {
+            console.error('payroll file after closing failed:', err);
+        }
     });
 
     // let the branch change reports again; it closes again once everyone is approved

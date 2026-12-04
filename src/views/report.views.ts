@@ -43,6 +43,8 @@ export function payrollStatusView(
     const keyboard = new InlineKeyboard();
     // people who have not submitted: the manager can submit their recorded hours for them
     if (!d.closed) for (const m of d.missing ?? []) keyboard.text(t(lang, 'ps.forceBtn', { name: m.name }), `ps_force:${d.branchId},${m.id}`).row();
+    // everyone is confirmed but the month is open (it was reopened, or never closed): close it and send the payroll report
+    if (!d.closed && d.total > 0 && d.done === d.total) keyboard.text(t(lang, 'ps.closeBtn'), `ps_close:${d.branchId}`).row();
     if (d.closed) keyboard.text(t(lang, 'ps.reopen'), `ps_reopen:${d.branchId}`);
     const state = t(lang, d.closed ? 'ps.closed' : 'ps.open');
     const list = d.lines.length ? d.lines.join('\n') : t(lang, 'ps.empty');

@@ -57,3 +57,30 @@ test('the manager submitting for an employee gets texts in every language', asyn
         assert.ok(t(lang, 'sub.forEmployee', { month: 'Nov', year: 2026, hours: '93:57' }).includes('93:57'), lang);
     }
 });
+
+test('a branch file builds even with two employees of the same name, or names Excel does not allow', async () => {
+    const ExcelJS = (await import('exceljs')).default;
+    const branchId = new Types.ObjectId();
+    const person = (name: string) => ({ _id: new Types.ObjectId(), name, hourlyRate: 10000 }) as any;
+    const members = [person('Abdulaziz'), person('Abdulaziz'), person('ABDULAZIZ'), person('Ali/Veli'), person('   '), person('A'.repeat(40)), person('A'.repeat(40))];
+    const shiftsByMember = new Map(members.map(m => [m._id.toString(), [{ _id: new Types.ObjectId(), memberId: m._id, branchId, checkIn: at(2, 19, 0), checkOut: at(3, 2, 0), hourlyRate: 10000 }]]));
+
+    const buffer = await new ReportService().generateBranchReportFile(members, shiftsByMember as any, 2026, 11);
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(buffer as any);
+    const names = book.worksheets.map(w => w.name);
+    assert.equal(names.length, members.length);                                   // nobody is left out
+    assert.equal(new Set(names.map(n => n.toLowerCase())).size, names.length);    // all unique
+    assert.ok(names.every(n => n.length >= 1 && n.length <= 31 && !/[*?:\\/\[\]]/.test(n)));
+    assert.deepEqual(names.slice(0, 3), ['Abdulaziz', 'Abdulaziz (2)', 'ABDULAZIZ (3)']);
+});
+
+test('the close button shows only when everyone is confirmed and the month is still open', async () => {
+    const { payrollStatusView } = await import('../views/report.views');
+    const base = { branchId: 'b1', branch: 'Istanbul kebab', month: 11, year: 2026, lines: ['✅ Ulugbek'] };
+    const labels = (d: object) => payrollStatusView('en', { ...base, ...d } as any).keyboard.inline_keyboard.flat().map(b => b.text);
+    assert.ok(labels({ done: 5, total: 5, closed: false }).includes('🔒 Close the month and send the report'));
+    assert.ok(!labels({ done: 4, total: 5, closed: false }).includes('🔒 Close the month and send the report'));   // someone is missing
+    assert.ok(!labels({ done: 5, total: 5, closed: true }).includes('🔒 Close the month and send the report'));    // already closed
+    assert.ok(labels({ done: 5, total: 5, closed: true }).includes('🔓 Reopen month'));
+});

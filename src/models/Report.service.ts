@@ -39,7 +39,7 @@ class ReportService {
     }
 
     private addEmployeeSheet(workbook: ExcelJS.Workbook, member: Member, shifts: Attendance[], year: number, month: number, editable?: { branchId: string }): void {
-        const sheet = workbook.addWorksheet(member.name);
+        const sheet = workbook.addWorksheet(sheetNameFor(workbook, member.name));
 
         let totalMinutes = 0;
         const daysInMonth = new Date(year, month, 0).getDate();
@@ -206,3 +206,17 @@ function formatLocalDate(year: number, month: number, day: number): string {
 }
 
 export default ReportService;
+
+// An Excel tab name must be unique (ignoring case), at most 31 characters, not empty, and free of * ? : \ / [ ].
+// Two employees with the same name, or a name with such a character, used to make the whole branch file fail.
+export function sheetNameFor(workbook: ExcelJS.Workbook, name: string): string {
+    const base = (name.replace(/[*?:\\/\[\]]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^'+|'+$/g, '') || 'Employee').slice(0, 31);
+    const taken = new Set(workbook.worksheets.map(w => w.name.toLowerCase()));
+    if (!taken.has(base.toLowerCase())) return base;
+    for (let n = 2; ; n++) {
+        const suffix = ` (${n})`;
+        const candidate = `${base.slice(0, 31 - suffix.length)}${suffix}`;
+        if (!taken.has(candidate.toLowerCase())) return candidate;
+    }
+}
+
