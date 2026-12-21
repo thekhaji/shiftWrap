@@ -31,6 +31,8 @@ const expressOrderSchema = new Schema(
         receivedItems: [qtyItem],
         receivedAt: { type: Date },
         receivedBy: { type: Schema.Types.ObjectId, ref: 'Member' },
+        correctedAt: { type: Date },
+        correctedBy: { type: Schema.Types.ObjectId, ref: 'Member' },
     },
     { timestamps: true }
 );

@@ -276,10 +276,23 @@ export function expressReportBranchView(lang: Lang, type: ExpressType, branches:
     return { text: t(lang, 'xr.pickBranch', { type: typeName(lang, type) }), keyboard };
 }
 
-// one button per month that has confirmed orders, newest first
-export function expressReportMonthView(lang: Lang, type: ExpressType, scope: string, months: { year: number; month: number }[], names: string[]) {
+type YM = { year: number; month: number };
+const ymKey = (m: YM) => `${m.year}-${String(m.month).padStart(2, '0')}`;
+
+// last month (the one to pay) and the current month first; older months behind one more button
+export function expressReportMonthView(lang: Lang, type: ExpressType, scope: string, last: YM, current: YM, names: string[]) {
+    const keyboard = new InlineKeyboard()
+        .text(t(lang, 'xr.payMonth', { month: `${names[last.month - 1]} ${last.year}` }), `xr_m:${type},${scope},${ymKey(last)}`).row()
+        .text(t(lang, 'xr.curMonth', { month: `${names[current.month - 1]} ${current.year}` }), `xr_m:${type},${scope},${ymKey(current)}`).row()
+        .text(t(lang, 'xr.older'), `xr_o:${type},${scope}`).row()
+        .text(t(lang, 'bs.backShort'), `xr_e:${type}`);
+    return { text: t(lang, 'xr.pickMonth'), keyboard };
+}
+
+// one button per older month that has confirmed orders, newest first
+export function expressReportOlderView(lang: Lang, type: ExpressType, scope: string, months: YM[], names: string[]) {
     const keyboard = new InlineKeyboard();
-    for (const m of months) keyboard.text(`${names[m.month - 1]} ${m.year}`, `xr_m:${type},${scope},${m.year}-${String(m.month).padStart(2, '0')}`).row();
-    keyboard.text(t(lang, 'bs.backShort'), `xr_e:${type}`);
+    for (const m of months) keyboard.text(`${names[m.month - 1]} ${m.year}`, `xr_m:${type},${scope},${ymKey(m)}`).row();
+    keyboard.text(t(lang, 'bs.backShort'), `xr_b:${type},${scope}`);
     return { text: t(lang, 'xr.pickMonth'), keyboard };
 }

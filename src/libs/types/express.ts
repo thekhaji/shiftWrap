@@ -42,6 +42,8 @@ export interface ExpressOrder {
     receivedItems?: QtyItem[];
     receivedAt?: Date;
     receivedBy?: Types.ObjectId;
+    correctedAt?: Date;                 // the main manager fixed the received quantities when submitting the month
+    correctedBy?: Types.ObjectId;
     createdAt: Date;
     updatedAt: Date;
 }

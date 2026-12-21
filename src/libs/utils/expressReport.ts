@@ -2,7 +2,7 @@ import ExcelJS from 'exceljs';
 import { ExpressOrder } from '../types/express';
 import { orderTotal, receiptLines, ReceiptLine } from './expressMath';
 
-export interface ReceiptBranch { name: string; orders: ExpressOrder[] }
+export interface ReceiptBranch { name: string; orders: ExpressOrder[]; confirmation?: string }   // confirmation: the manager's submission, as text
 
 const isoDay = (d: Date) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
 
@@ -27,7 +27,7 @@ export async function buildExpressReceipt(opts: { express: string; year: number;
     const workbook = new ExcelJS.Workbook();
     const used = new Set<string>();
     const monthText = `${opts.year}-${String(opts.month).padStart(2, '0')}`;
-    const per = opts.branches.map(b => ({ name: b.name, lines: branchLines(b.orders) }));
+    const per = opts.branches.map(b => ({ name: b.name, lines: branchLines(b.orders), confirmation: b.confirmation }));
     const grand = per.reduce((sum, b) => sum + linesTotal(b.lines), 0);
     const bold = { bold: true };
     const center = { horizontal: 'center' as const };
@@ -37,13 +37,13 @@ export async function buildExpressReceipt(opts: { express: string; year: number;
         sheet.addRow(['Express:', opts.express]).font = bold;
         sheet.addRow(['Month:', monthText]).font = bold;
         sheet.addRow([]);
-        const header = sheet.addRow(['Branch', 'Total']);
+        const header = sheet.addRow(['Branch', 'Total', 'Manager']);
         header.font = bold;
-        for (const b of per) sheet.addRow([b.name, linesTotal(b.lines)]).getCell(2).numFmt = '#,##0';
+        for (const b of per) sheet.addRow([b.name, linesTotal(b.lines), b.confirmation ?? '']).getCell(2).numFmt = '#,##0';
         const totalRow = sheet.addRow(['Total', grand]);
         totalRow.font = bold;
         totalRow.getCell(2).numFmt = '#,##0';
-        sheet.columns = [{ width: 28 }, { width: 18 }];
+        sheet.columns = [{ width: 28 }, { width: 18 }, { width: 48 }];
     }
 
     for (const b of per) {
@@ -51,6 +51,7 @@ export async function buildExpressReceipt(opts: { express: string; year: number;
         sheet.addRow(['Express:', opts.express]).font = bold;
         sheet.addRow(['Branch:', b.name]).font = bold;
         sheet.addRow(['Month:', monthText]).font = bold;
+        if (b.confirmation) sheet.addRow(['Manager:', b.confirmation]).font = bold;
         sheet.addRow([]);
         const header = sheet.addRow(['Date received', 'Product', 'Quantity', 'Unit price', 'Total']);
         header.font = bold;

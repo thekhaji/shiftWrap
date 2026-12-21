@@ -26,6 +26,7 @@ export const uz = {
     'menu.payrollStatus': "🧾 To'lov holati",
     'menu.requestAdvance': "💸 Avans so'rash",
     'menu.advances': "💵 Avanslar",
+    'menu.expressSubmit': "📥 Express hisobotini topshirish",
     'menu.home': '🔙 Bosh menyu',
 
     // ---- common ----
@@ -632,6 +633,34 @@ export const uz = {
     'adv.askPayRejectReason': "Nega bu to'lovni rad etyapsiz? Sababini yozing:",
     'adv.payRejected': "❌ {boss} {amount} von to'lovingizni qabul qilmadi.\nSabab: {reason}\n«{button}» orqali qayta to'lashingiz mumkin.",
     'adv.bossPayRejected': "To'lov rad etildi. {name}ga xabar berildi.",
+    // ---- Express report submitted by the main manager ----
+    'xsub.closed': "Oylik Express hisobotini keyingi oyning 1-sanasidan {day}-sanasigacha topshirish mumkin.",
+    'xsub.nothing': "{month} oyida filialingiz Expressdan hech narsa olmagan: topshiradigan narsa yo'q.",
+    'xsub.caption': "📥 Express hisoboti: {month}\nBu filialingiz olgan mahsulotlar. Agar biror son noto'g'ri bo'lsa, «Received» ustunida tuzating va faylni qaytarib yuboring. Hammasi to'g'ri bo'lsa, «O'zgarishsiz topshirish»ni bosing.\n{day}-sanagacha ochiq.",
+    'xsub.alreadyNote': "ℹ️ Bu oyni allaqachon topshirgansiz. Qayta topshirsangiz, oldingisi almashtiriladi.",
+    'xsub.btnAsIs': "✅ O'zgarishsiz topshirish",
+    'xsub.btnSubmit': "✅ Topshirish",
+    'xsub.sendXlsx': "Iltimos, bot bergan .xlsx faylni yuboring (5 MB gacha).",
+    'xsub.unreadable': "Faylni o'qib bo'lmadi. Iltimos, uni .xlsx sifatida saqlab, qayta yuboring.",
+    'xsub.wrongFile': "Bu ushbu filial va oy uchun Express hisobot fayli emas. Iltimos, bot hozir bergan faylni yuboring.",
+    'xsub.errors': "Ba'zi qatorlarni tuzatish kerak:\n{list}\n\nTuzatib, faylni qayta yuboring.",
+    'xsub.err.badQty': "{row}-qator: «Received» 0 dan 999 gacha butun son bo'lishi kerak.",
+    'xsub.err.unknownRow': "{row}-qator: bu yetkazib berish endi bu oy hisobotida yo'q. Iltimos, menyudan yangi fayl oling.",
+    'xsub.err.duplicate': "{row}-qator: bu mahsulot faylda ikki marta bor. Faqat bitta qatorni qoldiring.",
+    'xsub.noChanges': "Hech qanday son o'zgartirilmagan. Hisobot shundayligicha topshirilsinmi?",
+    'xsub.summary': "{n} ta son tuzatiladi:\n{list}\n\nHisobot shu tuzatishlar bilan topshirilsinmi?",
+    'xsub.expired': "Bu eskirdi. Iltimos, menyudan qaytadan boshlang.",
+    'xsub.done': "✅ {month} uchun Express hisoboti topshirildi ({n} ta tuzatish). Bosslar uni siz tasdiqlagan deb ko'radi.",
+    'xsub.remind': "⏰ {month} uchun Express hisoboti hali topshirilmagan. Iltimos, tekshirib, «{button}» orqali topshiring. {n} kun qoldi ({day}-sanagacha).",
+    'xsub.remindLast': "⏰ Bugun {month} uchun Express hisobotini topshirishning oxirgi kuni. Iltimos, «{button}» orqali topshiring.",
+    'xr.payMonth': "💳 O'tgan oy (to'lov uchun): {month}",
+    'xr.curMonth': "📅 Joriy oy: {month}",
+    'xr.older': "🗂 Oldingi oylar",
+    'xr.noOlder': "Tasdiqlangan Express buyurtmalari bor oldingi oylar yo'q.",
+    'xr.conf.ok': "✅ Menejer {name} tomonidan {date} da tasdiqlangan",
+    'xr.conf.stale': "⚠️ Menejer {name} {date} da tasdiqlagan, lekin undan keyin yangi yetkazib berishlar bo'lgan",
+    'xr.conf.none': "⏳ Menejer hali tasdiqlamagan",
+    'xr.confAll': "Menejerlar tasdiqlagan: {total} filialdan {ok} tasi",
 } as const;
 
 export type TranslationKey = keyof typeof uz;

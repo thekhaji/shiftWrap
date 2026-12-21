@@ -68,7 +68,11 @@ async function mainMenuKeyboard(member?: Member) {
         const keyboard = new Keyboard();
         keyboard.text(t(lang, 'menu.storage')).row();
         // only managers of a branch the admin gave Express access to
-        if (await branchHasExpress(member.branchId)) keyboard.text(t(lang, 'menu.expressOrder')).row();
+        if (await branchHasExpress(member.branchId)) {
+            keyboard.text(t(lang, 'menu.expressOrder')).row();
+            // the main manager checks and submits the month's Express deliveries
+            if (hasSalaryAccess(member)) keyboard.text(t(lang, 'menu.expressSubmit')).row();
+        }
         keyboard.text(t(lang, 'menu.cleaningControl')).row();
         // the assistant never sees pay: no branch report, payroll or payroll status
         if (hasSalaryAccess(member)) {

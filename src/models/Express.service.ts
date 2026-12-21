@@ -280,6 +280,30 @@ class ExpressService {
         return rows.map(r => ({ year: r._id.year, month: r._id.month }));
     }
 
+    // every confirmed order a branch received in a month, from all its Express branches
+    async getReceivedForBranchInMonth(orderBranchId: Id, year: number, month: number): Promise<ExpressOrder[]> {
+        const { start, end } = monthRange(year, month);
+        return ExpressOrderModel
+            .find({ orderBranchId, status: ExpressOrderStatus.RECEIVED, receivedAt: { $gte: start, $lt: end } })
+            .sort({ receivedAt: 1 })
+            .lean<ExpressOrder[]>();
+    }
+
+    // the branches that received anything from Express in a month
+    async getBranchIdsReceivedInMonth(year: number, month: number): Promise<Types.ObjectId[]> {
+        const { start, end } = monthRange(year, month);
+        return ExpressOrderModel.distinct('orderBranchId', { status: ExpressOrderStatus.RECEIVED, receivedAt: { $gte: start, $lt: end } });
+    }
+
+    // the main manager corrected the received quantities of a confirmed order of their branch
+    async correctReceived(orderId: Id, orderBranchId: Id, quantities: QtyItem[], by: Id): Promise<boolean> {
+        const res = await ExpressOrderModel.updateOne(
+            { _id: orderId, orderBranchId, status: ExpressOrderStatus.RECEIVED },
+            { $set: { receivedItems: quantities, correctedAt: nowInSeoul(), correctedBy: by } }
+        );
+        return res.matchedCount === 1;
+    }
+
     // confirmed orders of one Express branch in a month, optionally for one ordering branch
     async getReceivedInMonth(supplierBranchId: Id, year: number, month: number, orderBranchId?: Id): Promise<ExpressOrder[]> {
         const { start, end } = monthRange(year, month);

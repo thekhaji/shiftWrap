@@ -16,10 +16,12 @@ import { hasManagerPermission, isAdmin, isBossOrAdmin, isManagerOf } from '../li
 import { nowInSeoul } from '../libs/utils/time';
 import { listText, MAX_QTY, money, orderTotal, sameQuantities, withQty } from '../libs/utils/expressMath';
 import { buildExpressReceipt, branchLines } from '../libs/utils/expressReport';
+import ExpressSubmissionService from '../models/ExpressSubmission.service';
+import { currentMonthOf, previousMonthOf, submissionIsCurrent } from '../libs/utils/expressSubmit';
 import {
     expressAccessListView, expressAccessView, expressSupplierPickView, expressBranchView, expressDriversView, expressDriverDigestView, expressGroupReminderView, expressGroupPickerView,
     expressSettingsView, expressTypePickerView, expressConfirmView, expressDateView, expressNoticeView, expressPickView, expressProductCardView,
-    expressProductsView, expressQtyEditorView, expressReportBranchView, expressReportMonthView, expressReportTypeView,
+    expressProductsView, expressQtyEditorView, expressReportBranchView, expressReportMonthView, expressReportOlderView, expressReportTypeView,
     expressReviewView, expressStaffPickerView, expressTaskView, typeName,
 } from '../views/express.views';
 
@@ -28,6 +30,31 @@ const branchService = new BranchService();
 const expressService = new ExpressService();
 const groupService = new GroupService();
 const inviteService = new InviteService();
+const submissionService = new ExpressSubmissionService();
+
+type Confirmation = { state: 'ok' | 'stale' | 'none'; by?: string; date?: string };
+
+// has the branch's main manager submitted this month's Express deliveries, and is it still true?
+async function confirmationOf(branchId: Types.ObjectId, year: number, month: number): Promise<Confirmation> {
+    const submission = await submissionService.get(branchId, year, month);
+    if (!submission?.submittedAt) return { state: 'none' };
+    const orders = await expressService.getReceivedForBranchInMonth(branchId, year, month);
+    const by = submission.submittedBy ? (await memberService.getMemberById(submission.submittedBy))?.name : undefined;
+    const d = submission.submittedAt;
+    const date = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+    return { state: submissionIsCurrent(d, orders) ? 'ok' : 'stale', by: by ?? '—', date };
+}
+
+// written in the Excel file, which is in English like the rest of it
+function confirmationExcel(c: Confirmation): string {
+    if (c.state === 'none') return 'Not confirmed yet';
+    return `Confirmed by ${c.by} on ${c.date}${c.state === 'stale' ? ', but new deliveries came after' : ''}`;
+}
+
+function confirmationText(lang: Lang, c: Confirmation): string {
+    if (c.state === 'none') return t(lang, 'xr.conf.none');
+    return t(lang, c.state === 'ok' ? 'xr.conf.ok' : 'xr.conf.stale', { name: c.by ?? '—', date: c.date ?? '' });
+}
 
 const CHECK_EVERY_MS = 10 * 60 * 1000;
 const REMIND_FROM_HOUR = 9;         // on the needed day, drivers and the Express group hear about it from 09:00 Seoul time
@@ -812,13 +839,31 @@ export function expressController(bot: Bot<MyContext>) {
             await ctx.answerCallbackQuery();
             return;
         }
-        const months = await expressService.getReceivedMonths(supplier._id, scope === 'ALL' ? undefined : new Types.ObjectId(scope));
+        await ctx.answerCallbackQuery();
+        const now = nowInSeoul();
+        const view = expressReportMonthView(ctx.lang, type, scope, previousMonthOf(now), currentMonthOf(now), monthNames(ctx.lang));
+        await ctx.editMessageText(view.text, { reply_markup: view.keyboard }).catch(() => {});
+    });
+
+    // months before last month that have confirmed orders
+    bot.callbackQuery(/^xr_o:/, async (ctx) => {
+        if (!(await reportActor(ctx))) return;
+        const [type, scope] = ctx.callbackQuery.data.split(':')[1].split(',');
+        const supplier = isExpressType(type) ? await expressService.getBranchByType(type) : null;
+        if (!supplier || !isExpressType(type) || (scope !== 'ALL' && !Types.ObjectId.isValid(scope))) {
+            await ctx.answerCallbackQuery();
+            return;
+        }
+        const now = nowInSeoul();
+        const recent = [previousMonthOf(now), currentMonthOf(now)];
+        const months = (await expressService.getReceivedMonths(supplier._id, scope === 'ALL' ? undefined : new Types.ObjectId(scope)))
+            .filter(m => !recent.some(r => r.year === m.year && r.month === m.month));
         if (months.length === 0) {
-            await ctx.answerCallbackQuery({ text: t(ctx.lang, 'xr.empty'), show_alert: true });
+            await ctx.answerCallbackQuery({ text: t(ctx.lang, 'xr.noOlder'), show_alert: true });
             return;
         }
         await ctx.answerCallbackQuery();
-        const view = expressReportMonthView(ctx.lang, type, scope, months, monthNames(ctx.lang));
+        const view = expressReportOlderView(ctx.lang, type, scope, months, monthNames(ctx.lang));
         await ctx.editMessageText(view.text, { reply_markup: view.keyboard }).catch(() => {});
     });
 
@@ -838,8 +883,12 @@ export function expressController(bot: Bot<MyContext>) {
             ? await expressService.getReportBranches(supplier._id)
             : [await branchService.getBranchById(new Types.ObjectId(scope))].filter((b): b is Branch => !!b);
         const receipts = [];
+        const confirmations: { name: string; c: Confirmation }[] = [];
         for (const b of branches) {
-            receipts.push({ name: b.name, orders: await expressService.getReceivedInMonth(supplier._id, year, month, b._id) });
+            const orders = await expressService.getReceivedInMonth(supplier._id, year, month, b._id);
+            const c = await confirmationOf(b._id, year, month);
+            if (branchLines(orders).length > 0) confirmations.push({ name: b.name, c });
+            receipts.push({ name: b.name, orders, confirmation: confirmationExcel(c) });
         }
         if (receipts.every(r => branchLines(r.orders).length === 0)) {
             await ctx.answerCallbackQuery({ text: t(ctx.lang, 'xr.empty'), show_alert: true });
@@ -850,9 +899,20 @@ export function expressController(bot: Bot<MyContext>) {
         const { buffer, total } = await buildExpressReceipt({ express: typeLabel, year, month, branches: receipts });
         const scopeName = scope === 'ALL' ? t(ctx.lang, 'xr.allBranches').replace(/^\S+\s/, '') : receipts[0]?.name ?? '';
         await ctx.replyWithDocument(new InputFile(buffer, `${type}_${scopeName.replace(/[^\p{L}\p{N}]+/gu, '_')}_${year}-${String(month).padStart(2, '0')}.xlsx`), {
-            caption: t(ctx.lang, 'xr.caption', { type: typeLabel, scope: scopeName, month: monthNames(ctx.lang)[month - 1], year, total: money(total) }),
+            caption: t(ctx.lang, 'xr.caption', { type: typeLabel, scope: scopeName, month: monthNames(ctx.lang)[month - 1], year, total: money(total) })
+                + `\n\n${confirmationCaption(ctx.lang, confirmations)}`,
         });
     });
+}
+
+// one branch: its confirmation; all branches: how many are confirmed and which are not yet
+function confirmationCaption(lang: Lang, list: { name: string; c: Confirmation }[]): string {
+    if (list.length === 1) return confirmationText(lang, list[0].c);
+    const ok = list.filter(x => x.c.state === 'ok');
+    const lines = [t(lang, 'xr.confAll', { ok: ok.length, total: list.length })];
+    const missing = list.filter(x => x.c.state !== 'ok').map(x => `• ${x.name}: ${confirmationText(lang, x.c)}`);
+    if (missing.length) lines.push(...missing);
+    return lines.join('\n').slice(0, 800);
 }
 
 // The day after the needed date, from 09:00, the ordering branch's managers and assistants are asked whether the order arrived in full;
