@@ -14,6 +14,7 @@ import { formatMoney } from '../libs/utils/payrollChart';
 import { checkReady, payrollReportFor, startSubmission } from './submission.controller';
 import ExpressService from '../models/Express.service';
 import { sendExpressNotice } from './express.controller';
+import { sendAdvanceWaiting } from './advance.controller';
 import { approvalRequestView, branchPickerView, joinRequestView, payrollStatusView } from '../views/index';
 
 const attendanceService = new AttendanceService();
@@ -53,7 +54,10 @@ export function payrollController(bot: Bot<MyContext>) {
         // an Express branch's manager also finds the orders still waiting to be sent here
         const expressOrders = actor.branchId && hasManagerPermission(actor) ? await expressService.getPendingForSupplier(actor.branchId) : [];
 
-        if (employees.length === 0 && submissions.length === 0 && expressOrders.length === 0) {
+        // a boss also finds the advances waiting for them: requests, money that did not arrive, repayments to check
+        const advances = isBossOrAdmin(actor) ? await sendAdvanceWaiting(ctx.api, actor) : 0;
+
+        if (employees.length === 0 && submissions.length === 0 && expressOrders.length === 0 && advances === 0) {
             await ctx.reply(t(ctx.lang, 'req.none'));
             return;
         }

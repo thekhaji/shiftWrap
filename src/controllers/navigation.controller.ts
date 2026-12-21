@@ -31,6 +31,7 @@ export function navigationController(bot: Bot<MyContext>) {
             ctx.session.orderQty = undefined;
             ctx.session.addProduct = undefined;
             ctx.session.expressOrder = undefined;
+            ctx.session.advance = undefined;
         }
         return next();
     });

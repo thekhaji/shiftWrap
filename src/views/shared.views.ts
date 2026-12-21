@@ -3,18 +3,25 @@ import { Member } from "../libs/types/member";
 import { hasManagerPermission, hasSalaryAccess } from "../libs/utils/permission";
 import { branchHasExpress, branchIsGuest } from "../libs/utils/expressAccess";
 import { DEFAULT_LANG, LANGUAGES, LANGUAGE_NAMES, Lang, t } from "../libs/i18n";
+import AdvanceService from "../models/Advance.service";
+
+const advanceService = new AdvanceService();
+
+// "💵 Advances" is shown only to the employee and the boss of an advance that is still owed
+const hasOpenAdvance = (member: Member) => advanceService.hasActive(member._id);
 
 // a manager looks at the employee menu until they open the manager panel; an admin at the admin panel until they open the boss one
 const managerPanelOf = (member: Member) => (member.panel === 'MANAGER' ? 'MANAGER' : 'EMPLOYEE');
 const adminPanelOf = (member: Member) => (member.panel === 'BOSS' ? 'BOSS' : 'ADMIN');
 
 // what a boss does (an admin sees the same in the boss panel)
-function bossFeatures(keyboard: Keyboard, lang: Lang, assignManager: boolean) {
+function bossFeatures(keyboard: Keyboard, lang: Lang, assignManager: boolean, advances: boolean) {
     keyboard.text(t(lang, 'menu.addBranch')).row();
     keyboard.text(t(lang, 'menu.branchReport')).row();
     keyboard.text(t(lang, 'menu.payroll')).text(t(lang, 'menu.payrollStatus')).row();
     keyboard.text(t(lang, 'menu.expressReport')).row();
     keyboard.text(t(lang, 'menu.requests')).row();
+    if (advances) keyboard.text(t(lang, 'menu.advances')).row();
     if (assignManager) keyboard.text(t(lang, 'menu.assignManager')).row();
 }
 
@@ -23,14 +30,14 @@ async function mainMenuKeyboard(member?: Member) {
 
     if (member?.type === "BOSS") {
         const keyboard = new Keyboard();
-        bossFeatures(keyboard, lang, true);
+        bossFeatures(keyboard, lang, true, await hasOpenAdvance(member));
         return keyboard.text(t(lang, 'menu.language')).resized().persistent();
     }
 
     if (member?.type === "ADMIN") {
         const keyboard = new Keyboard();
         if (adminPanelOf(member) === 'BOSS') {
-            bossFeatures(keyboard, lang, false);
+            bossFeatures(keyboard, lang, false, await hasOpenAdvance(member));
             keyboard.text(t(lang, 'menu.language')).row();
             return keyboard.text(t(lang, 'menu.adminPanel')).resized().persistent();
         }
@@ -41,6 +48,7 @@ async function mainMenuKeyboard(member?: Member) {
         keyboard.text(t(lang, 'menu.expressSettings')).row();
         keyboard.text(t(lang, 'menu.cleaningStatus')).row();
         keyboard.text(t(lang, 'menu.broadcast')).row();
+        if (await hasOpenAdvance(member)) keyboard.text(t(lang, 'menu.advances')).row();
         keyboard.text(t(lang, 'menu.language')).row();
         return keyboard.text(t(lang, 'menu.bossPanel')).resized().persistent();
     }
@@ -66,8 +74,10 @@ async function mainMenuKeyboard(member?: Member) {
         if (hasSalaryAccess(member)) {
             keyboard.text(t(lang, 'menu.branchReport')).row();
             keyboard.text(t(lang, 'menu.payroll')).text(t(lang, 'menu.payrollStatus')).row();
+            keyboard.text(t(lang, 'menu.requestAdvance')).row();
         }
         keyboard.text(t(lang, 'menu.requests')).row();
+        if (await hasOpenAdvance(member)) keyboard.text(t(lang, 'menu.advances')).row();
         keyboard.text(t(lang, 'menu.employees')).row();
         keyboard.text(t(lang, 'menu.language')).row();
         return keyboard.text(t(lang, 'menu.employeePanel')).resized().persistent();
@@ -83,8 +93,9 @@ async function mainMenuKeyboard(member?: Member) {
         .text(t(lang, 'menu.cleaning'))
         .row()
         .text(t(lang, 'menu.history'))
-        .row()
-        .text(t(lang, 'menu.language'));
+        .row();
+    if (member && await hasOpenAdvance(member)) employeeKeyboard.text(t(lang, 'menu.advances')).row();
+    employeeKeyboard.text(t(lang, 'menu.language'));
     if (member && hasManagerPermission(member)) employeeKeyboard.row().text(t(lang, 'menu.managerPanel'));
     return employeeKeyboard.resized().persistent();
 }

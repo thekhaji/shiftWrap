@@ -36,6 +36,7 @@ import { broadcastController } from './controllers/broadcast.controller';
 import { cleaningStatusController } from './controllers/cleaningStatus.controller';
 import { vegDriverController } from './controllers/vegdriver.controller';
 import { expressController, startExpressConfirmations, startExpressReminders } from './controllers/express.controller';
+import { advanceController, startAdvanceReminders } from './controllers/advance.controller';
 
 export interface SessionData {
     awaitingAction?: "checkin" | "checkout" | "register_branch_name" | "register_branch_location" | "edit_member_field";
@@ -69,6 +70,15 @@ export interface SessionData {
     lang?: Lang;                   // chosen before registration finishes
     orderQty?: { productId: string; where: 'c' | 'r'; messageId: number; promptId?: number };   // typing the quantity of a storage product
     basketMessageIds?: number[];   // message ids of the catalog, so they can be deleted later
+    advance?: {                    // an advance being requested, or a proof / amount / reason being typed for one
+        step: 'employee' | 'boss' | 'amount' | 'reason' | 'confirm' | 'sendProof' | 'rejectReason' | 'payAmount' | 'payProof' | 'payRejectReason';
+        memberId?: string;
+        bossId?: string;
+        amount?: number;
+        reason?: string;
+        advanceId?: string;
+        repaymentId?: string;
+    };
 }
 
 export type MyContext = Context & SessionFlavor<SessionData> & { lang: Lang };
@@ -101,6 +111,7 @@ async function main() {
     registrationController(bot); // first: blocks unconfirmed employees from everything else
     navigationController(bot);
     languageController(bot); // first: its middleware resets pending prompts on menu taps
+    advanceController(bot);  // early: a proof can be a photo or a file, which other flows would otherwise take
     memberController(bot);
     attendanceController(bot);
     branchController(bot);
@@ -126,6 +137,7 @@ async function main() {
     startVegetableReminders(bot);
     startVegetableDispatch(bot);
     startPayrollRetries(bot);
+    startAdvanceReminders(bot);
     new ProductImageService().backfill(bot.api).catch((err) => console.error('product image backfill failed:', err));   // photos added before they were kept in the database
 
     // let a deploy or restart finish the update in progress

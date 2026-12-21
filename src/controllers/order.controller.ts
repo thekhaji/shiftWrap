@@ -522,8 +522,17 @@ export function orderController(bot: Bot<MyContext>) {
                     console.error(`order group: could not delete message ${id} in chat ${branch.orderGroupId} (order ${order._id}): ${err.description ?? err.message}`);
                     return false;
                 });
-                // at least take the buttons off, so nobody taps a stale copy
-                if (!deleted) await ctx.api.editMessageReplyMarkup(branch.orderGroupId, id, { reply_markup: undefined }).catch(() => {});
+                // Telegram does not let a bot delete a message older than 48 hours. Turn the old copy into a short note
+                // (which also takes its buttons off), so there is no second copy of the order that looks alive.
+                if (!deleted) {
+                    const note = `↪️ ${topic === 'ordered' ? "«Buyurtma qilindi»" : "«Qabul qilindi»"} bo'limiga ko'chirildi`;
+                    const edited = await ctx.api.editMessageText(branch.orderGroupId, id, note).then(() => true).catch(() => false);
+                    if (!edited) {
+                        // a photo message has a caption, not a text
+                        const captioned = await ctx.api.editMessageCaption(branch.orderGroupId, id, { caption: note }).then(() => true).catch(() => false);
+                        if (!captioned) await ctx.api.editMessageReplyMarkup(branch.orderGroupId, id, { reply_markup: undefined }).catch(() => {});
+                    }
+                }
             }
             await orderService.setGroupMessageId(order._id, sent.message_id);
             return true;
