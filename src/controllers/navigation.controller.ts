@@ -33,6 +33,7 @@ export function navigationController(bot: Bot<MyContext>) {
             ctx.session.expressOrder = undefined;
             ctx.session.advance = undefined;
             ctx.session.expressSubmit = undefined;
+            ctx.session.tasks = undefined;
         }
         return next();
     });

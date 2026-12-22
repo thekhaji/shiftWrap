@@ -5,6 +5,7 @@ import { askLocationView } from '../views/index';
 import Errors from '../libs/Errors';
 import { allLabels, errorText, t } from '../libs/i18n';
 import BranchService from '../models/Branch.service';
+import { showShiftTasks } from './task.controller';
 
 const attendanceService = new AttendanceService();
 const branchService = new BranchService();
@@ -50,9 +51,11 @@ export function attendanceController(bot: Bot<MyContext>) {
             if (action === "checkin") {
                 const shift = await attendanceService.checkIn(ctx.from.id, nearestBranch.branch._id);
                 await ctx.reply(t(ctx.lang, 'att.started', { time: new Date(shift.checkIn).toLocaleTimeString(undefined, { timeZone: 'UTC' }) }));
+                await showShiftTasks(ctx, shift, 'in');   // today's checklist
             } else {
                 const shift = await attendanceService.checkOut(ctx.from.id, nearestBranch.branch._id);
                 await ctx.reply(t(ctx.lang, 'att.ended', { time: new Date(shift.checkOut!).toLocaleTimeString(undefined, { timeZone: 'UTC' }) }));
+                await showShiftTasks(ctx, shift, 'out');   // "did you do any of these?" before the managers get the summary
             }
         } catch (err) {
             if (err instanceof Errors) {

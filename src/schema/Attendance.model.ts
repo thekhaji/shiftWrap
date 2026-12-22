@@ -25,7 +25,10 @@ const attendanceSchema = new Schema({
     },
     reminderSentAt: {
         type: Date,
-    }, 
+    },
+    taskSummaryAt: {
+        type: Date,
+    },
 },
     { timestamps: true }
 );

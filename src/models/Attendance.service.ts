@@ -152,6 +152,32 @@ class AttendanceService {
         }
     }
 
+    // the member's latest shift, open or closed: the one their checklist ticks belong to
+    async getLatestShift(memberId: Types.ObjectId): Promise<Attendance & { _id: Types.ObjectId } | null> {
+        return this.attendanceModel.findOne({ memberId }).sort({ checkIn: -1 }).lean<Attendance & { _id: Types.ObjectId }>();
+    }
+
+    // who is checked in at the branch right now
+    async getOpenMemberIds(branchId: Types.ObjectId): Promise<Types.ObjectId[]> {
+        return this.attendanceModel.distinct('memberId', { branchId, checkOut: { $exists: false } });
+    }
+
+    // check-outs between `from` and `to` (Seoul wall-clock) whose task summary was never sent
+    async getShiftsWithoutTaskSummary(from: Date, to: Date) {
+        return this.attendanceModel
+            .find({ checkOut: { $type: 'date', $gte: from, $lte: to }, taskSummaryAt: { $exists: false } })
+            .lean<(Attendance & { _id: Types.ObjectId })[]>();
+    }
+
+    // true for the one caller that gets to send this shift's summary
+    async claimTaskSummary(shiftId: Types.ObjectId): Promise<boolean> {
+        const res = await this.attendanceModel.updateOne(
+            { _id: shiftId, taskSummaryAt: { $exists: false } },
+            { $set: { taskSummaryAt: nowInSeoul() } }
+        );
+        return res.modifiedCount === 1;
+    }
+
     // Earliest shift on record for a member — bounds how far back the "old reports" month picker goes.
     async getFirstCheckInDate(memberId: Types.ObjectId): Promise<Date | null> {
         const earliest = await this.attendanceModel

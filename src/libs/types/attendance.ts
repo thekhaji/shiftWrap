@@ -7,6 +7,7 @@ export interface Attendance{
     checkOut?: Date;    // absent = shift is open
     hourlyRate: number;  // snapshot of member's rate at check-in (check-in blocked if unset)
     reminderSentAt?: Date;   // set once by missing-checkout cron; absence = not yet nagged
+    taskSummaryAt?: Date;    // set once the managers got this shift's checklist summary
     createdAt: Date;
     updatedAt: Date;
 }

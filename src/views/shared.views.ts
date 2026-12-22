@@ -74,6 +74,8 @@ async function mainMenuKeyboard(member?: Member) {
             if (hasSalaryAccess(member)) keyboard.text(t(lang, 'menu.expressSubmit')).row();
         }
         keyboard.text(t(lang, 'menu.cleaningControl')).row();
+        // a manager works shifts too: their own checklist and tasks, next to the branch's
+        keyboard.text(t(lang, 'menu.tasks')).text(t(lang, 'menu.taskManage')).row();
         // the assistant never sees pay: no branch report, payroll or payroll status
         if (hasSalaryAccess(member)) {
             keyboard.text(t(lang, 'menu.branchReport')).row();
@@ -95,6 +97,7 @@ async function mainMenuKeyboard(member?: Member) {
         .text(t(lang, 'menu.submitReport'))
         .row()
         .text(t(lang, 'menu.cleaning'))
+        .text(t(lang, 'menu.tasks'))
         .row()
         .text(t(lang, 'menu.history'))
         .row();

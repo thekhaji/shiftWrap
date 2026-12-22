@@ -39,6 +39,7 @@ import { expressController, startExpressConfirmations, startExpressReminders } f
 import { advanceController, startAdvanceReminders } from './controllers/advance.controller';
 import { expressSubmitController, startExpressSubmitReminders } from './controllers/expressSubmit.controller';
 import { QtyChange } from './libs/utils/expressSubmit';
+import { taskController, startTaskSummaries } from './controllers/task.controller';
 
 export interface SessionData {
     awaitingAction?: "checkin" | "checkout" | "register_branch_name" | "register_branch_location" | "edit_member_field";
@@ -82,6 +83,14 @@ export interface SessionData {
         advanceId?: string;
         repaymentId?: string;
     };
+    tasks?: {                      // a checklist task being added, a task being given, or a comment / photo about work done
+        step: 'title' | 'giveText' | 'doneProof' | 'selfProof' | 'prioTitle' | 'prioDay' | 'prioPick';
+        picks?: string[];          // checklist tasks picked for a day
+        title?: string;
+        memberId?: string;
+        extraId?: string;
+        branchId?: string;
+    };
 }
 
 export type MyContext = Context & SessionFlavor<SessionData> & { lang: Lang };
@@ -115,6 +124,7 @@ async function main() {
     navigationController(bot);
     languageController(bot); // first: its middleware resets pending prompts on menu taps
     advanceController(bot);  // early: a proof can be a photo or a file, which other flows would otherwise take
+    taskController(bot);     // early too: a photo of work done must not reach the cleaning flow
     memberController(bot);
     attendanceController(bot);
     branchController(bot);
@@ -143,6 +153,7 @@ async function main() {
     startPayrollRetries(bot);
     startAdvanceReminders(bot);
     startExpressSubmitReminders(bot);
+    startTaskSummaries(bot);
     new ProductImageService().backfill(bot.api).catch((err) => console.error('product image backfill failed:', err));   // photos added before they were kept in the database
 
     // let a deploy or restart finish the update in progress
