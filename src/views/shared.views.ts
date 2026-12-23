@@ -20,7 +20,6 @@ function bossFeatures(keyboard: Keyboard, lang: Lang, assignManager: boolean, ad
     keyboard.text(t(lang, 'menu.branchReport')).row();
     keyboard.text(t(lang, 'menu.payroll')).text(t(lang, 'menu.payrollStatus')).row();
     keyboard.text(t(lang, 'menu.expressReport')).row();
-    keyboard.text(t(lang, 'menu.kiosk')).row();   // the branches' tablets and check-in photos
     keyboard.text(t(lang, 'menu.requests')).row();
     if (advances) keyboard.text(t(lang, 'menu.advances')).row();
     if (assignManager) keyboard.text(t(lang, 'menu.assignManager')).row();

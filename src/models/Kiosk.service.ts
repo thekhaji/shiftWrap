@@ -96,7 +96,7 @@ class KioskService {
     async savePhoto(memberId: Types.ObjectId, kind: 'in' | 'out', jpeg: Buffer): Promise<string> {
         const now = nowInSeoul();
         const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
-        const reference = `attendance/${month}/${memberId}-${now.getTime()}-${kind}.jpg`;
+        const reference = `attendance/${month}/${memberId}-${now.getTime()}-${randomBytes(3).toString('hex')}-${kind}.jpg`;   // never the same name twice
         const target = this.absolutePath(reference)!;
         await fs.mkdir(path.dirname(target), { recursive: true });
         await fs.writeFile(target, jpeg);
