@@ -18,4 +18,6 @@ COPY --from=build /app/dist ./dist
 RUN mkdir -p /app/uploads && chown node:node /app/uploads
 ENV UPLOADS_DIR=/app/uploads
 USER node
+# the branch tablet page (KIOSK_PORT); publish it to the host's HTTPS proxy only
+EXPOSE 3000
 CMD ["node", "dist/server.js"]

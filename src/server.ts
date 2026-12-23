@@ -40,6 +40,8 @@ import { advanceController, startAdvanceReminders } from './controllers/advance.
 import { expressSubmitController, startExpressSubmitReminders } from './controllers/expressSubmit.controller';
 import { QtyChange } from './libs/utils/expressSubmit';
 import { taskController, startTaskSummaries } from './controllers/task.controller';
+import { kioskController } from './controllers/kiosk.controller';
+import { startKioskServer } from './kiosk/server';
 
 export interface SessionData {
     awaitingAction?: "checkin" | "checkout" | "register_branch_name" | "register_branch_location" | "edit_member_field";
@@ -127,6 +129,7 @@ async function main() {
     taskController(bot);     // early too: a photo of work done must not reach the cleaning flow
     memberController(bot);
     attendanceController(bot);
+    kioskController(bot);
     branchController(bot);
     reportController(bot);
     if (process.env.DEBUG_UPDATES === 'true') debugController(bot); // logs every chat id: off in production
@@ -154,11 +157,13 @@ async function main() {
     startAdvanceReminders(bot);
     startExpressSubmitReminders(bot);
     startTaskSummaries(bot);
+    const kioskServer = startKioskServer(bot.api);   // the branch tablet page
     new ProductImageService().backfill(bot.api).catch((err) => console.error('product image backfill failed:', err));   // photos added before they were kept in the database
 
     // let a deploy or restart finish the update in progress
     const shutdown = async (signal: string) => {
         console.log(`${signal} received, shutting down`);
+        kioskServer.close();
         await bot.stop();
         await mongoose.disconnect();
         process.exit(0);

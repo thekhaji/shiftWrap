@@ -14,8 +14,13 @@ class AttendanceService {
     private readonly memberModel = MemberModel;
 
     async checkIn(telegramId: number, branchId: Types.ObjectId) {
-        const member = await this.memberModel.findOne({ telegramId });
+        const member = await this.memberModel.findOne({ telegramId }).lean();
         if (!member) throw new Errors(HttpCode.NOT_FOUND, Message.NO_DATA_FOUND);
+        return this.checkInMember(member, branchId);
+    }
+
+    // phone and branch tablet alike: opens a shift at the given branch at the current Seoul time
+    async checkInMember(member: { _id: Types.ObjectId; hourlyRate?: number | null }, branchId: Types.ObjectId, photo?: string) {
         if (!member.hourlyRate) throw new Errors(HttpCode.NOT_MODIFIED, Message.NO_RATE_SET);
 
         // a forgotten checkout must not block the unique open-shift index forever
@@ -27,6 +32,7 @@ class AttendanceService {
                 branchId,
                 checkIn: nowInSeoul(),
                 hourlyRate: member.hourlyRate,
+                ...(photo ? { checkInPhoto: photo } : {}),
             });
             return shift.toObject();
         } catch (err: any) {
@@ -36,18 +42,42 @@ class AttendanceService {
     }
 
     async checkOut(telegramId: number, branchId: Types.ObjectId) {
-        const member = await this.memberModel.findOne({ telegramId });
+        const member = await this.memberModel.findOne({ telegramId }).lean();
         if (!member) throw new Errors(HttpCode.NOT_FOUND, Message.NO_DATA_FOUND);
+        return this.checkOutMember(member._id);
+    }
 
-        const open = await this.getFreshOpenShift(member._id);
+    // closes the member's open shift, wherever it was opened
+    async checkOutMember(memberId: Types.ObjectId, photo?: string) {
+        const open = await this.getFreshOpenShift(memberId);
         if (!open) throw new Errors(HttpCode.NOT_FOUND, Message.NO_OPEN_SHIFT);
 
-        const closed = await this.attendanceModel.findByIdAndUpdate(
-            open._id,
-            { checkOut: nowInSeoul() },
+        // only a still-open shift is closed: a double tap can't move the check-out time
+        const closed = await this.attendanceModel.findOneAndUpdate(
+            { _id: open._id, checkOut: { $exists: false } },
+            { $set: { checkOut: nowInSeoul(), ...(photo ? { checkOutPhoto: photo } : {}) } },
             { new: true }
         );
-        return closed!.toObject();
+        if (!closed) throw new Errors(HttpCode.NOT_FOUND, Message.NO_OPEN_SHIFT);
+        return closed.toObject();
+    }
+
+    // the open shift that still counts (a 20h+ one is closed as forgotten first), or null
+    async currentShift(memberId: Types.ObjectId) {
+        return this.getFreshOpenShift(memberId);
+    }
+
+    // the latest shifts of a member that have a tablet photo, newest first
+    async getShiftsWithPhotos(memberId: Types.ObjectId, limit: number): Promise<(Attendance & { _id: Types.ObjectId })[]> {
+        return this.attendanceModel
+            .find({ memberId, $or: [{ checkInPhoto: { $exists: true } }, { checkOutPhoto: { $exists: true } }] })
+            .sort({ checkIn: -1 })
+            .limit(limit)
+            .lean<(Attendance & { _id: Types.ObjectId })[]>();
+    }
+
+    async getShiftById(id: Types.ObjectId): Promise<(Attendance & { _id: Types.ObjectId }) | null> {
+        return this.attendanceModel.findById(id).lean<Attendance & { _id: Types.ObjectId }>();
     }
 
     async getOpenShift(memberId: Types.ObjectId) {

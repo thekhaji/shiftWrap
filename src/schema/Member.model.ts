@@ -56,6 +56,14 @@ const memberSchema = new Schema({
     bankAccount: { 
         type: String //set by manager
     }, 
+    kioskCode: {
+        type: String,   // the 4 digits typed on the branch tablet to check in / out; unique across everyone
+        unique: true,
+        sparse: true
+    },
+    phoneCheckInUntil: {
+        type: Date      // a manager let this person check in from the phone until then (Seoul time stored as UTC)
+    },
 },
     {timestamps: true}
 );

@@ -23,6 +23,19 @@ export function uploadsDir(): string {
     return process.env.UPLOADS_DIR || `${process.cwd()}/uploads`;
 }
 
+// KIOSK_URL=https://srv123456.hstgr.cloud : the public HTTPS address of the branch tablet page (no trailing slash).
+// Unset: managers can't get a tablet link yet.
+export function kioskUrl(): string | null {
+    const url = (process.env.KIOSK_URL ?? '').trim().replace(/\/+$/, '');
+    return /^https:\/\/[^/\s]+/.test(url) ? url : null;
+}
+
+// KIOSK_PORT=3000 : the port the tablet page listens on; a reverse proxy (Caddy) puts HTTPS in front of it
+export function kioskPort(): number {
+    const port = Number(process.env.KIOSK_PORT);
+    return Number.isInteger(port) && port > 0 && port < 65536 ? port : 3000;
+}
+
 // REPORT_CUTOFF_DAY=25 : from this day of the month on, reports are for the month in progress
 // (employees submit at month end); before it, for the month that just ended (late submitters)
 export function reportCutoffDay(): number {

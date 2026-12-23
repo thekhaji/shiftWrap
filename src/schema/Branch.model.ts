@@ -36,6 +36,11 @@ const branchSchema = new Schema(
         cleaningGroupId: {
             type: Number,
         },
+        kioskToken: {
+            type: String,   // the secret in the branch tablet's link; once set, the branch checks in on the tablet, not the phone
+            unique: true,
+            sparse: true,
+        },
         threadIds: {
             order: {
                 type: Number,

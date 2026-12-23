@@ -63,6 +63,22 @@ given access to order from one of them. Express products and their prices are ke
 5. Bosses and admins tap **Express report**, choose the Express branch, the ordering branch (or all) and the month, and get an Excel receipt.
    It counts only confirmed orders, at the price each product had when it was ordered.
 
+## Branch tablet
+
+Each branch can check in on a tablet instead of the phone (`src/kiosk/`, `kiosk.controller.ts`).
+
+1. The main manager, a boss or an admin opens **🖥 Branch tablet** and taps **Set up the tablet**. The branch gets a secret link
+   (`KIOSK_URL/k/<token>`) and everyone working there gets their own 4-digit code in the bot. **New link** stops the old one.
+2. On the tablet the employee types the code, sees their name with **Check in** or **Check out** (only the one that fits can be
+   pressed) and **Cancel**, then takes a photo with the front camera. The shift is recorded at the server's Seoul time, and the
+   bot sends the person the time and today's tasks, as after a phone check-in.
+3. Once a branch has a tablet its people can't check in from the phone: the bot answers with their code. A manager or assistant
+   can **Allow phone today** for one person (until midnight) and give someone a **New code**.
+4. Photos are stored in `UPLOADS_DIR/attendance/YYYY-MM/`. Managers and assistants see their branch's, bosses and admins
+   every branch's, under **📸 Check-in photos**.
+
+Five wrong codes within a minute lock that tablet for the rest of the minute. Only the page at `/k/<token>` and `/health` are served.
+
 ## Time handling (read before touching dates)
 
 Shift times are stored as **Seoul wall-clock time labeled as UTC**: a check-in at 09:00 in Seoul is saved as
@@ -84,4 +100,6 @@ Shift times are stored as **Seoul wall-clock time labeled as UTC**: a check-in a
 | `REPORT_CUTOFF_DAY` | optional, default 25: from this day on reports are for the current month, before it for the month that just ended |
 | `UPLOADS_DIR` | folder on the server where product photos are stored (default `./uploads`); in Docker mount a volume on `/app/uploads` so deploys keep it |
 | `CHECKIN_RADIUS_METERS` | optional, default 40: how close to a branch (in meters) an employee must be to check in or out |
+| `KIOSK_URL` | public HTTPS address of the branch tablet page, e.g. `https://srv123456.hstgr.cloud`; without it managers can't get a tablet link |
+| `KIOSK_PORT` | optional, default 3000: the port the tablet page listens on, behind an HTTPS reverse proxy (the camera only works over HTTPS) |
 | `DEBUG_UPDATES` | `true` logs every chat id (debugging only) |

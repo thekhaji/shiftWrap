@@ -114,15 +114,19 @@ async function checklistFor(member: Member, branchId: Types.ObjectId, working: {
 
 // called by the attendance controller right after a check-in or check-out at a branch
 export async function showShiftTasks(ctx: MyContext, shift: Shift, mode: 'in' | 'out') {
+    const member = ctx.from ? await memberService.getMemberByTelegramId(ctx.from.id).catch(() => null) : null;
+    if (member) await sendShiftTasks(ctx.api, member, shift, mode);
+}
+
+// the same, sent to the person's chat: also after a check-in or check-out on the branch tablet
+export async function sendShiftTasks(api: Api, member: Member, shift: Shift, mode: 'in' | 'out') {
     try {
-        const member = ctx.from ? await memberService.getMemberByTelegramId(ctx.from.id) : null;
-        if (!member) return;
         const data = await checklistFor(member, shift.branchId, { shift, day: shiftDay(shift.checkIn) });
         if (mode === 'out' && data.tasks.length === 0 && data.priority.length === 0) return;   // nothing to tick, nothing to summarise
         // check-in: only when something has to be done today (asked by a manager for the team, or given to this person)
         if (mode === 'in' && data.priority.length === 0 && data.assigned.length === 0) return;
-        const view = checklistView(ctx.lang, mode, data);
-        await ctx.reply(view.text, { reply_markup: view.keyboard });
+        const view = checklistView(langOf(member), mode, data);
+        await api.sendMessage(member.telegramId, view.text, { reply_markup: view.keyboard });
     } catch (err) {
         console.error('shift tasks failed:', err);   // the check-in itself already succeeded
     }

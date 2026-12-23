@@ -20,6 +20,7 @@ function bossFeatures(keyboard: Keyboard, lang: Lang, assignManager: boolean, ad
     keyboard.text(t(lang, 'menu.branchReport')).row();
     keyboard.text(t(lang, 'menu.payroll')).text(t(lang, 'menu.payrollStatus')).row();
     keyboard.text(t(lang, 'menu.expressReport')).row();
+    keyboard.text(t(lang, 'menu.kiosk')).row();   // the branches' tablets and check-in photos
     keyboard.text(t(lang, 'menu.requests')).row();
     if (advances) keyboard.text(t(lang, 'menu.advances')).row();
     if (assignManager) keyboard.text(t(lang, 'menu.assignManager')).row();
@@ -77,6 +78,7 @@ async function mainMenuKeyboard(member?: Member) {
         keyboard.text(t(lang, 'menu.cleaningControl')).row();
         // a manager works shifts too: their own checklist and tasks, next to the branch's
         keyboard.text(t(lang, 'menu.tasks')).text(t(lang, 'menu.taskManage')).row();
+        keyboard.text(t(lang, 'menu.kiosk')).row();   // the branch tablet: link, phone exceptions, codes, photos
         // the assistant never sees pay: no branch report, payroll or payroll status
         if (hasSalaryAccess(member)) {
             keyboard.text(t(lang, 'menu.branchReport')).row();

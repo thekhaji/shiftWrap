@@ -17,6 +17,7 @@ export interface Branch {
     guestRemoved?: boolean;       // guest only: the admin removed it (history stays)
     productIds?: Types.ObjectId[];  // products this branch storage may order, set by admin
     cleaningGroupId?: number;   // group that receives the weekly cleaning slides
+    kioskToken?: string;        // the secret in the branch tablet's link; set = check in on the tablet, not the phone
     threadIds?:{
         "order": number;
         "ordered": number;

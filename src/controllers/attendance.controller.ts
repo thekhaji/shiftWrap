@@ -6,13 +6,31 @@ import Errors from '../libs/Errors';
 import { allLabels, errorText, t } from '../libs/i18n';
 import BranchService from '../models/Branch.service';
 import { showShiftTasks } from './task.controller';
+import MemberService from '../models/Member.service';
+import KioskService, { phoneCheckInAllowed } from '../models/Kiosk.service';
+import { nowInSeoul } from '../libs/utils/time';
 
 const attendanceService = new AttendanceService();
 const branchService = new BranchService();
+const memberService = new MemberService();
+const kioskService = new KioskService();
+
+// A branch with a tablet checks in there: the phone only works for someone a manager allowed today.
+// Answers with the person's tablet code and returns false when the phone may not be used.
+async function phoneAllowed(ctx: MyContext): Promise<boolean> {
+    const member = ctx.from ? await memberService.getMemberByTelegramId(ctx.from.id) : null;
+    if (!member?.branchId) return true;   // the check-in itself says what is wrong
+    const branch = await branchService.getBranchById(member.branchId);
+    if (phoneCheckInAllowed(member, branch, nowInSeoul())) return true;
+    const code = await kioskService.ensureCode(member);
+    await ctx.reply(t(ctx.lang, 'ki.useTablet', { code }));
+    return false;
+}
 
 export function attendanceController(bot: Bot<MyContext>) {
     bot.hears(allLabels('menu.checkIn'), async (ctx) => {
         if (!ctx.from) return;
+        if (!(await phoneAllowed(ctx))) return;
         ctx.session.awaitingAction = "checkin";
         ctx.session.awaitingSince = Date.now();
         const view = askLocationView(ctx.lang);
@@ -21,6 +39,7 @@ export function attendanceController(bot: Bot<MyContext>) {
 
     bot.hears(allLabels('menu.checkOut'), async (ctx) => {
         if (!ctx.from) return;
+        if (!(await phoneAllowed(ctx))) return;
         ctx.session.awaitingAction = "checkout";
         ctx.session.awaitingSince = Date.now();
         const view = askLocationView(ctx.lang);

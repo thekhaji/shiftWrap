@@ -29,6 +29,12 @@ const attendanceSchema = new Schema({
     taskSummaryAt: {
         type: Date,
     },
+    checkInPhoto: {
+        type: String,   // the tablet photo, a path inside the uploads folder
+    },
+    checkOutPhoto: {
+        type: String,
+    },
 },
     { timestamps: true }
 );
