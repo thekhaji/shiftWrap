@@ -124,8 +124,8 @@ class AttendanceService {
             {
                 $group: {
                     _id: { $month: '$checkIn' },
-                    // minutes from whole-minute times, like the reports: the paid total matches the wage printed on each sheet
-                    total: { $sum: { $multiply: [{ $divide: [{ $subtract: [{ $floor: { $divide: [{ $toLong: '$checkOut' }, 60000] } }, { $floor: { $divide: [{ $toLong: '$checkIn' }, 60000] } }] }, 60] }, '$hourlyRate'] } },
+                    // hours between the times rounded to the nearest hour, like shiftMinutes(): the paid total matches the wage printed on each sheet
+                    total: { $sum: { $multiply: [{ $subtract: [roundedHour('$checkOut'), roundedHour('$checkIn')] }, '$hourlyRate'] } },
                 },
             },
         ]);
@@ -189,3 +189,8 @@ class AttendanceService {
 }
 
 export default AttendanceService;
+
+// a time as a count of whole hours, rounded like roundToHour(): seconds dropped, from :30 up
+function roundedHour(field: string) {
+    return { $floor: { $divide: [{ $add: [{ $floor: { $divide: [{ $toLong: field }, 60000] } }, 30] }, 60] } };
+}

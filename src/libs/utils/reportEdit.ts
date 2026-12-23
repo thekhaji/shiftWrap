@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs';
 import { Types } from 'mongoose';
-import { shiftMinutes } from './time';
+import { roundToHour, shiftMinutes } from './time';
 
 const MAX_SHIFT_MINUTES = 20 * 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -80,7 +80,10 @@ export async function readEditedReport(
     }
     const sheet = workbook.worksheets[0];
     if (!sheet) return { error: 'unreadable' };
-    if (cellText(sheet.getCell('F1').value) !== expectedMeta) return { error: 'wrongFile' };
+    // the id sits in column G; files downloaded before the Real time column was added keep it in column F
+    const idColumn = cellText(sheet.getCell('G1').value) === expectedMeta ? 7
+        : cellText(sheet.getCell('F1').value) === expectedMeta ? 6 : 0;
+    if (!idColumn) return { error: 'wrongFile' };
 
     const rows: ParsedRow[] = [];
     sheet.eachRow((row, rowNumber) => {
@@ -91,7 +94,7 @@ export async function readEditedReport(
         rows.push({
             row: rowNumber,
             day,
-            shiftId: cellText(row.getCell(6).value) || undefined,
+            shiftId: cellText(row.getCell(idColumn).value) || undefined,
             from: parseTime(row.getCell(3).value),
             to: parseTime(row.getCell(4).value),
         });
@@ -102,7 +105,9 @@ export async function readEditedReport(
 const pad = (n: number) => String(n).padStart(2, '0');
 const clock = (d: Date) => `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 const dateText = (d: Date) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
-const minuteOf = (d: Date) => Math.floor(d.getTime() / 60000);
+// the file shows times rounded to the hour, so a time counts as changed only when its rounded hour changes:
+// 09:12 in the database and 09:00 in the file are the same, and so are 09:00 and 09:10 typed by the employee
+const minuteOf = (d: Date) => Math.floor(roundToHour(d).getTime() / 60000);
 
 // Compares the edited rows with what is in the database and says exactly what would change.
 // No rows = "submit as it is". Shifts missing from the file are left alone; clear both times to delete one.
@@ -141,7 +146,7 @@ export function buildPlan(
             handled.add(r.shiftId!);
             const oldIn = new Date(existing.checkIn);
             const oldOut = existing.checkOut ? new Date(existing.checkOut) : undefined;
-            const oldText = `${clock(oldIn)}–${oldOut ? clock(oldOut) : '…'}`;
+            const oldText = `${clock(roundToHour(oldIn))}–${oldOut ? clock(roundToHour(oldOut)) : '…'}`;
             const day = dateText(oldIn);
 
             if (r.from === null && r.to === null) {

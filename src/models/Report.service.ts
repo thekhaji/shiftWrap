@@ -1,7 +1,10 @@
 import ExcelJS from 'exceljs';
 import { Member } from '../libs/types/member';
 import { Attendance } from '../libs/types/attendance';
-import { formatHours, shiftMinutes } from '../libs/utils/time';
+import { formatHours, roundToHour, shiftMinutes } from '../libs/utils/time';
+
+// the file to fill in keeps its machine data in a hidden column after Real time: the file's id in row 1, each shift's id on its row
+export const META_COLUMN = 7;
 
 class ReportService {
 
@@ -48,7 +51,7 @@ class ReportService {
         sheet.getCell('A1').value = 'Name:';
         sheet.getCell('A1').font = { bold: true };
         sheet.getCell('B1').value = member.name;
-        sheet.mergeCells('B1:E1');
+        sheet.mergeCells('B1:F1');
         sheet.getCell('B1').font = { bold: true };
         sheet.getCell('B1').alignment = { horizontal: 'center' };
 
@@ -59,7 +62,7 @@ class ReportService {
         sheet.getCell('C2').font = { bold: true };
         sheet.getCell('C2').alignment = { horizontal: 'center' };
 
-        const headerRow = sheet.addRow(['Number of days', 'Days', 'From', 'To', 'Total Hours']);
+        const headerRow = sheet.addRow(['Number of days', 'Days', 'From', 'To', 'Total Hours', 'Real time']);
         headerRow.eachCell(cell => {
             cell.font = { bold: true };
             cell.alignment = { horizontal: 'center' };
@@ -71,6 +74,7 @@ class ReportService {
             { width: 12 },
             { width: 12 },
             { width: 12 },
+            { width: 14 },
         ];
 
         for (const shift of shifts) {
@@ -79,7 +83,11 @@ class ReportService {
         }
 
         const firstDataRow = sheet.rowCount + 1;
+        // From and To show the times rounded to the hour; Real time shows when they really checked in / out
         const timeOfDay = (d: Date) => (d.getUTCHours() * 60 + d.getUTCMinutes()) / 1440;
+        const hourOfDay = (d: Date) => timeOfDay(roundToHour(d));
+        const clock = (d: Date) => `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+        const realTime = (from: Date, to?: Date) => `${clock(from)}/${to ? clock(to) : '—'}`;
 
         for (let day = 1; day <= daysInMonth; day++) {
             const dateForDay = formatLocalDate(year, month, day);
@@ -95,9 +103,10 @@ class ReportService {
 
                     const row = sheet.addRow([
                         day, dateForDay,
-                        from ? timeOfDay(from) : null,
-                        to ? timeOfDay(to) : null,
+                        from ? hourOfDay(from) : null,
+                        to ? hourOfDay(to) : null,
                         null,
+                        from ? realTime(from, to) : null,
                         shift ? String((shift as any)._id) : null,
                     ]);
                     const r = row.number;
@@ -105,7 +114,7 @@ class ReportService {
                     row.getCell(3).numFmt = 'hh:mm';
                     row.getCell(4).numFmt = 'hh:mm';
                     row.getCell(5).numFmt = '[h]:mm';
-                    row.eachCell({ includeEmpty: true }, (cell, col) => { if (col <= 5) cell.alignment = { horizontal: 'center' }; });
+                    row.eachCell({ includeEmpty: true }, (cell, col) => { if (col <= 6) cell.alignment = { horizontal: 'center' }; });
                 }
                 continue;
             }
@@ -120,7 +129,7 @@ class ReportService {
                 const from = new Date(shift.checkIn);
 
                 if (!shift.checkOut) {
-                    const row = sheet.addRow([day, dateForDay, timeOfDay(from), '⚠️ No check-out']);
+                    const row = sheet.addRow([day, dateForDay, hourOfDay(from), '⚠️ No check-out', null, realTime(from)]);
                     row.eachCell(cell => cell.alignment = { horizontal: 'center' });
                     row.getCell(3).numFmt = 'hh:mm';
                     continue;
@@ -131,7 +140,7 @@ class ReportService {
                 totalMinutes += minutes;
 
                 // the time of day only, like the file employees submit: a full date-time would show the date too
-                const row = sheet.addRow([day, dateForDay, timeOfDay(from), timeOfDay(to), minutes / 1440]);
+                const row = sheet.addRow([day, dateForDay, hourOfDay(from), hourOfDay(to), minutes / 1440, realTime(from, to)]);
                 row.eachCell(cell => cell.alignment = { horizontal: 'center' });
                 row.getCell(3).numFmt = 'hh:mm';
                 row.getCell(4).numFmt = 'hh:mm';
@@ -175,12 +184,13 @@ class ReportService {
             addSummaryRow('Bank details', 'Not available');
         }
 
-        this.applyBorderToRange(sheet, 1, sheet.rowCount, 1, 5);
+        this.applyBorderToRange(sheet, 1, lastDataRow, 1, 6);
+        this.applyBorderToRange(sheet, lastDataRow + 1, sheet.rowCount, 1, 5);
 
         if (editable) {
             // read back by the submission flow: proves which employee, branch and month the file is for
-            sheet.getCell('F1').value = `shiftwrap:${member._id}:${editable.branchId}:${year}:${month}`;
-            sheet.getColumn(6).hidden = true;
+            sheet.getCell(1, META_COLUMN).value = `shiftwrap:${member._id}:${editable.branchId}:${year}:${month}`;
+            sheet.getColumn(META_COLUMN).hidden = true;
         }
     }
 

@@ -8,11 +8,23 @@ import ReportService from '../models/Report.service';
 // a shift as the database stores it: Seoul wall-clock time in UTC fields, with seconds
 const at = (day: number, h: number, m: number, s = 0) => new Date(Date.UTC(2026, 10, day, h, m, s));
 
-test('a shift is measured between whole-minute times, like the From and To columns', () => {
-    // 19:07:10 -> 06:58:50 the next day prints as 19:07 -> 06:58, which is 11:51, not 11:52
-    assert.equal(shiftMinutes(at(14, 19, 7, 10), at(15, 6, 58, 50)), 11 * 60 + 51);
-    // 19:11:55 -> 02:55:05 prints as 19:11 -> 02:55, which is 7:44, not 7:43
-    assert.equal(shiftMinutes(at(19, 19, 11, 55), at(20, 2, 55, 5)), 7 * 60 + 44);
+test('check-in and check-out are rounded to the nearest hour', async () => {
+    const { roundToHour } = await import('../libs/utils/time');
+    const hm = (d: Date) => `${d.getUTCDate()} ${d.getUTCHours()}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+    assert.equal(hm(roundToHour(at(14, 9, 12))), '14 9:00');
+    assert.equal(hm(roundToHour(at(14, 8, 47))), '14 9:00');
+    assert.equal(hm(roundToHour(at(14, 9, 29, 59))), '14 9:00');   // seconds don't count
+    assert.equal(hm(roundToHour(at(14, 9, 30))), '14 10:00');
+    assert.equal(hm(roundToHour(at(14, 23, 40))), '15 0:00');      // into the next day
+});
+
+test('a shift is measured between the rounded times, like the From and To columns', () => {
+    // 19:07 -> 06:58 the next day prints as 19:00 -> 07:00: 12 hours
+    assert.equal(shiftMinutes(at(14, 19, 7, 10), at(15, 6, 58, 50)), 12 * 60);
+    // 19:11 -> 02:55 prints as 19:00 -> 03:00: 8 hours
+    assert.equal(shiftMinutes(at(19, 19, 11, 55), at(20, 2, 55, 5)), 8 * 60);
+    // 09:12 -> 09:25 rounds to the same hour: nothing
+    assert.equal(shiftMinutes(at(19, 9, 12), at(19, 9, 25)), 0);
 });
 
 test('hours never wrap at 24', () => {
@@ -31,15 +43,15 @@ test('the printed rows add up to the printed total, and the wage follows from it
 
     const member = { _id: memberId, name: 'Fara', hourlyRate: 10400 } as any;
     const minutes = shifts.reduce((sum, s) => sum + shiftMinutes(s.checkIn, s.checkOut), 0);
-    assert.equal(minutes, 93 * 60 + 57);   // 93:57, as the rows add up (11:51 and 7:44 replace 11:52 and 7:43)
+    assert.equal(minutes, 95 * 60);   // every shift rounded to whole hours: 95:00
 
     // the report an employee or manager downloads: the total is text, so no viewer can wrap it at 24 hours
     const book = new ExcelJS.Workbook();
     await book.xlsx.load((await new ReportService().generateReportFile(member, shifts as any, 2026, 11)) as any);
     const cells = new Map<string, unknown>();
     book.worksheets[0].eachRow(row => cells.set(String(row.getCell(1).value), row.getCell(5).value));
-    assert.equal(cells.get('Total Worked Hours'), '93:57');
-    assert.equal(cells.get('Total wage'), Math.round((minutes / 60) * 10400));   // 977080
+    assert.equal(cells.get('Total Worked Hours'), '95:00');
+    assert.equal(cells.get('Total wage'), Math.round((minutes / 60) * 10400));   // 988000
 
     // the file to fill in keeps a live total
     const editable = new ExcelJS.Workbook();

@@ -8,12 +8,18 @@ export function nowInSeoul(): Date {
     return new Date(Date.now() + SEOUL_OFFSET_MS);
 }
 
-// How long a shift lasted, in whole minutes. Both times are taken at the whole minute (seconds dropped),
-// exactly as the From and To columns show them, so the hours on a report always add up with what is printed.
+// Shift times are paid to the nearest whole hour: up to :29 goes down, from :30 up (8:47 -> 9:00, 9:12 -> 9:00, 9:30 -> 10:00).
+// Seconds are dropped first. The real times stay in the database and are printed next to the rounded ones.
+export function roundToHour(t: Date | string | number): Date {
+    const minute = Math.floor(new Date(t).getTime() / 60000);
+    return new Date(Math.floor((minute + 30) / 60) * 3600000);
+}
+
+// How long a shift lasted, in whole minutes, between the rounded check-in and check-out: exactly what the
+// From and To columns show, so the hours on a report always add up with what is printed.
 // Payroll, reports and submissions all use this one rule.
 export function shiftMinutes(checkIn: Date | string | number, checkOut: Date | string | number): number {
-    const minute = (t: Date | string | number) => Math.floor(new Date(t).getTime() / 60000);
-    return minute(checkOut) - minute(checkIn);
+    return Math.round((roundToHour(checkOut).getTime() - roundToHour(checkIn).getTime()) / 60000);
 }
 
 // 5637 minutes -> "93:57". Hours never wrap at 24, so a month's total reads correctly.

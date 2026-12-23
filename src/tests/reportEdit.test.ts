@@ -13,11 +13,12 @@ const meta = `shiftwrap:${memberId}:${branchId}:2026:9`;
 // seconds on purpose: the sheet only shows minutes, and an untouched row must still count as unchanged
 const at = (day: number, h: number, m: number) => new Date(Date.UTC(2026, 8, day, h, m, 17, 123));
 const shifts: any[] = [
-    { _id: new Types.ObjectId(), checkIn: at(1, 9, 0), checkOut: at(1, 17, 30) },
+    { _id: new Types.ObjectId(), checkIn: at(1, 9, 0), checkOut: at(1, 17, 20) },  // paid to 17:00
     { _id: new Types.ObjectId(), checkIn: at(2, 9, 0), checkOut: at(2, 13, 0) },
     { _id: new Types.ObjectId(), checkIn: at(2, 14, 0), checkOut: at(2, 18, 0) },   // second shift on the same day
     { _id: new Types.ObjectId(), checkIn: at(3, 22, 0), checkOut: at(4, 2, 0) },    // night shift
     { _id: new Types.ObjectId(), checkIn: at(5, 9, 0) },                            // forgot to check out
+    { _id: new Types.ObjectId(), checkIn: at(10, 8, 47), checkOut: at(10, 19, 4) }, // shows 09:00-19:00, really 08:47/19:04
 ];
 
 async function download() {
@@ -46,13 +47,13 @@ test('an untouched file changes nothing', async () => {
     const result = await plan(await download());
     assert.ok('plan' in result);
     assert.equal(result.plan.changeCount, 0);
-    assert.equal(result.plan.minutesBefore, 1230);
-    assert.equal(result.plan.minutesAfter, 1230);
+    assert.equal(result.plan.minutesBefore, 1800);   // 8 + 4 + 4 + 4 + 10 rounded hours
+    assert.equal(result.plan.minutesAfter, 1800);
 });
 
 test('edits, deletions, fixed check-outs and new days are detected', async () => {
     const edited = await edit(await download(), row => {
-        row(1).getCell(4).value = 18 / 24;                                    // 17:30 -> 18:00
+        row(1).getCell(4).value = 18 / 24;                                    // 17:00 -> 18:00
         row(2, 1).getCell(3).value = null; row(2, 1).getCell(4).value = null; // delete the second shift of day 2
         row(5).getCell(4).value = '17:00';                                    // fix the missing check-out, typed as text
         row(6).getCell(3).value = 8 / 24; row(6).getCell(4).value = 12.5 / 24; // add a day
@@ -62,7 +63,8 @@ test('edits, deletions, fixed check-outs and new days are detected', async () =>
     assert.equal(result.plan.updates.length, 2);
     assert.equal(result.plan.creates.length, 1);
     assert.equal(result.plan.deletes.length, 1);
-    assert.equal(result.plan.minutesAfter, 540 + 240 + 240 + 480 + 270);
+    // 12:30 typed for the new day is paid as 13:00, like a real check-out at 12:30
+    assert.equal(result.plan.minutesAfter, 540 + 240 + 240 + 480 + 300 + 600);
 });
 
 test('a night shift keeps its next-day check-out', async () => {
@@ -116,4 +118,40 @@ test('new shifts need an hourly rate', async () => {
     const result = buildPlan(parsed.rows, shifts, 2026, 9, undefined);
     assert.ok('errors' in result);
     assert.equal(result.errors[0].key, 'sub.err.noRate');
+});
+
+test('the file shows rounded times and the real ones next to them', async () => {
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load((await download()) as any);
+    const sheet = workbook.worksheets[0];
+    let day10: ExcelJS.Row | undefined;
+    sheet.eachRow(row => { if (row.getCell(1).value === 10 && row.getCell(6).value) day10 = row; });
+    assert.ok(day10);
+    // a time cell comes back as a date on 1899-12-30, or as a day fraction
+    const minutes = (v: ExcelJS.CellValue) => v instanceof Date ? v.getUTCHours() * 60 + v.getUTCMinutes() : Math.round(Number(v) * 1440);
+    assert.equal(minutes(day10!.getCell(3).value), 9 * 60);    // From 09:00
+    assert.equal(minutes(day10!.getCell(4).value), 19 * 60);   // To 19:00
+    assert.equal(day10!.getCell(6).value, '08:47/19:04');
+    assert.equal(sheet.getRow(3).getCell(6).value, 'Real time');
+});
+
+test('a time typed within the same hour is not a change', async () => {
+    const edited = await edit(await download(), row => { row(10).getCell(3).value = '09:10'; });
+    const result = await plan(edited);
+    assert.ok('plan' in result);
+    assert.equal(result.plan.changeCount, 0);
+});
+
+test('a file downloaded before the Real time column still reads', async () => {
+    // the old layout: no Real time column, the ids in column F
+    const edited = await edit(await download(), () => {});
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(edited as any);
+    const sheet = workbook.worksheets[0];
+    sheet.eachRow(row => { row.getCell(6).value = row.getCell(7).value; row.getCell(7).value = null; });
+    const parsed = await readEditedReport(Buffer.from(await workbook.xlsx.writeBuffer()), meta);
+    assert.ok('rows' in parsed);
+    const result = buildPlan(parsed.rows, shifts, 2026, 9, 10000);
+    assert.ok('plan' in result);
+    assert.equal(result.plan.changeCount, 0);
 });
