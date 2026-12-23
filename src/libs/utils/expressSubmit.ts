@@ -6,7 +6,7 @@ import { MAX_QTY, withQty } from './expressMath';
 
 export const SUBMIT_LAST_DAY = 10;          // the main manager submits a month from the 1st to the 10th of the next month,
                                             // once it is over, so no delivery can be added to it after the submission
-export const REMIND_FROM_DAY = 7;           // not submitted by the 7th: reminded once a day until the 10th
+export const REMIND_FROM_DAY = 5;           // not submitted by the 5th: reminded once a day until the 10th
 
 export function previousMonthOf(now: Date): { year: number; month: number } {
     const m = now.getUTCMonth();   // 0-based = last month's 1-based number

@@ -59,7 +59,8 @@ async function mainMenuKeyboard(member?: Member) {
     // the owner of a guest restaurant: Express order (while it has access) and the language, nothing else
     if (member && hasManagerPermission(member) && await branchIsGuest(member.branchId)) {
         const keyboard = new Keyboard();
-        if (await branchHasExpress(member.branchId)) keyboard.text(t(lang, 'menu.expressOrder')).row();
+        // the owner orders, and checks and submits the month's Express deliveries like a branch's main manager
+        if (await branchHasExpress(member.branchId)) keyboard.text(t(lang, 'menu.expressOrder')).row().text(t(lang, 'menu.expressSubmit')).row();
         return keyboard.text(t(lang, 'menu.language')).resized().persistent();
     }
 

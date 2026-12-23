@@ -8,7 +8,7 @@ import MemberService from '../models/Member.service';
 import { Member } from '../libs/types/member';
 import { MemberStatus } from '../libs/enums/member.enum';
 import { hasManagerPermission, isAssistant } from '../libs/utils/permission';
-import { branchHasExpress, branchIsGuest } from '../libs/utils/expressAccess';
+import { branchHasExpress, branchIsRemovedGuest } from '../libs/utils/expressAccess';
 import { allLabels, DEFAULT_LANG, monthNames, t } from '../libs/i18n';
 import { nowInSeoul } from '../libs/utils/time';
 import {
@@ -27,10 +27,10 @@ const MAX_LISTED = 10;
 const REMIND_CHECK_MS = 30 * 60 * 1000;
 const REMIND_FROM_HOUR = 10;   // Seoul time
 
-// the main manager of one of our branches (not an assistant, not a guest restaurant's owner)
+// the main manager of a branch, or the owner of a guest restaurant (not an assistant): the one who submits
 async function isMainManager(member: Member | null): Promise<boolean> {
     return !!member && member.status === MemberStatus.ACTIVE && hasManagerPermission(member) && !isAssistant(member)
-        && !(await branchIsGuest(member.branchId));
+        && !(await branchIsRemovedGuest(member.branchId));
 }
 
 // the main managers a branch's reminder goes to
@@ -198,7 +198,7 @@ export function startExpressSubmitReminders(bot: Bot<MyContext>) {
             const { year, month } = previousMonthOf(now);
             const daysLeft = SUBMIT_LAST_DAY - now.getUTCDate();
             for (const branchId of await expressService.getBranchIdsReceivedInMonth(year, month)) {
-                if (await branchIsGuest(branchId)) continue;
+                if (await branchIsRemovedGuest(branchId)) continue;
                 const submission = await submissionService.get(branchId, year, month);
                 const orders = await expressService.getReceivedForBranchInMonth(branchId, year, month);
                 if (submissionIsCurrent(submission?.submittedAt, orders)) continue;

@@ -19,7 +19,7 @@ test('a month can be submitted only once it is over: from the 1st to the 10th of
 });
 
 test('reminders run from the 7th to the 10th only', () => {
-    assert.deepEqual([6, 7, 8, 9, 10, 11].map(d => isReminderDay(day(2027, 1, d))), [false, true, true, true, true, false]);
+    assert.deepEqual([4, 5, 6, 7, 8, 9, 10, 11].map(d => isReminderDay(day(2027, 1, d))), [false, true, true, true, true, true, true, false]);
 });
 
 function order(receivedAt: Date) {
