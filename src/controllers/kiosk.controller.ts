@@ -8,7 +8,7 @@ import AttendanceService from '../models/Attendance.service';
 import { Member } from '../libs/types/member';
 import { Branch } from '../libs/types/branch';
 import { MemberStatus } from '../libs/enums/member.enum';
-import { hasManagerPermission, isAssistant, isBossOrAdmin } from '../libs/utils/permission';
+import { hasManagerPermission, isAdmin, isAssistant, isBossOrAdmin } from '../libs/utils/permission';
 import { kioskUrl } from '../libs/utils/config';
 import { allLabels, DEFAULT_LANG, Lang, t } from '../libs/i18n';
 import {
@@ -57,6 +57,12 @@ export function kioskController(bot: Bot<MyContext>) {
     async function home(ctx: MyContext, actor: Member, branch: Branch) {
         const view = kioskHomeView(ctx.lang, branch, canLink(actor));
         await ctx.reply(view.text, { reply_markup: view.keyboard });
+    }
+
+    // opened from a list of branches: the boss's picker, or the admin's Branch settings (which it replaces, with a way back)
+    async function homeInPlace(ctx: MyContext, actor: Member, branch: Branch) {
+        const view = kioskHomeView(ctx.lang, branch, canLink(actor), isAdmin(actor));
+        await ctx.editMessageText(view.text, { reply_markup: view.keyboard }).catch(() => ctx.reply(view.text, { reply_markup: view.keyboard }));
     }
 
     // the branch named in the button, or nothing (and the tap is answered) when this person may not use it
@@ -108,7 +114,7 @@ export function kioskController(bot: Bot<MyContext>) {
         const found = await branchOfTap(ctx);
         if (!found) return;
         await ctx.answerCallbackQuery();
-        await home(ctx, found.actor, found.branch);
+        await homeInPlace(ctx, found.actor, found.branch);
     });
 
     bot.callbackQuery('ki_x', async (ctx) => {
@@ -202,9 +208,8 @@ export function kioskController(bot: Bot<MyContext>) {
         const found = await memberOfTap(ctx);
         if (!found) return;
         await ctx.answerCallbackQuery();
-        const shifts = (await attendanceService.getShiftsWithPhotos(found.member._id, MAX_SHIFTS_LISTED * 3))
-            .filter(s => isBossOrAdmin(found.actor) || s.branchId.equals(found.actor.branchId!))
-            .slice(0, MAX_SHIFTS_LISTED);
+        const onlyBranch = isBossOrAdmin(found.actor) ? undefined : found.actor.branchId;
+        const shifts = await attendanceService.getShiftsWithPhotos(found.member._id, MAX_SHIFTS_LISTED, onlyBranch);
         const view = kioskShiftPickerView(ctx.lang, found.member.name, shifts);
         await ctx.reply(view.text, { reply_markup: view.keyboard });
     });

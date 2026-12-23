@@ -19,7 +19,7 @@ product ordering with the group topics, monthly reports and payroll.
 npm install
 cp .env.example .env     # fill in BOT_TOKEN, MONGO_URL, ADMIN_TELEGRAM_IDS
 npm run start:dev        # development, restarts on changes
-npm test                 # unit tests
+npm test                 # tests; the first run downloads a throwaway MongoDB (~80 MB) for the database tests
 ```
 
 Production: `npm run build`, then `npm run start:prod` under a process manager (pm2, systemd, Docker).

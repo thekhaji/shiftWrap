@@ -23,8 +23,10 @@ class AttendanceService {
     async checkInMember(member: { _id: Types.ObjectId; hourlyRate?: number | null }, branchId: Types.ObjectId, photo?: string) {
         if (!member.hourlyRate) throw new Errors(HttpCode.NOT_MODIFIED, Message.NO_RATE_SET);
 
-        // a forgotten checkout must not block the unique open-shift index forever
-        await this.getFreshOpenShift(member._id);
+        // a forgotten checkout (20h+) is closed first; a shift that is really still open means "already checked in".
+        // Checked here and not only by the unique index: MongoDB does not accept that index's "$exists: false" filter,
+        // so the index is never built and nothing else stops a second open shift.
+        if (await this.getFreshOpenShift(member._id)) throw new Errors(HttpCode.CONFLICT, Message.ALREADY_CHECKED_IN);
 
         try {
             const shift = await this.attendanceModel.create({
@@ -67,13 +69,26 @@ class AttendanceService {
         return this.getFreshOpenShift(memberId);
     }
 
-    // the latest shifts of a member that have a tablet photo, newest first
-    async getShiftsWithPhotos(memberId: Types.ObjectId, limit: number): Promise<(Attendance & { _id: Types.ObjectId })[]> {
+    // the latest shifts of a member that have a tablet photo, newest first; only at one branch when it is given
+    async getShiftsWithPhotos(memberId: Types.ObjectId, limit: number, branchId?: Types.ObjectId): Promise<(Attendance & { _id: Types.ObjectId })[]> {
         return this.attendanceModel
-            .find({ memberId, $or: [{ checkInPhoto: { $exists: true } }, { checkOutPhoto: { $exists: true } }] })
+            .find({ memberId, ...(branchId ? { branchId } : {}), $or: [{ checkInPhoto: { $exists: true } }, { checkOutPhoto: { $exists: true } }] })
             .sort({ checkIn: -1 })
             .limit(limit)
             .lean<(Attendance & { _id: Types.ObjectId })[]>();
+    }
+
+    // shifts that started before `before` and still have a photo: their photos are due to be deleted
+    async getShiftsWithPhotosBefore(before: Date, limit: number): Promise<(Attendance & { _id: Types.ObjectId })[]> {
+        return this.attendanceModel
+            .find({ checkIn: { $lt: before }, $or: [{ checkInPhoto: { $exists: true } }, { checkOutPhoto: { $exists: true } }] })
+            .sort({ checkIn: 1 })
+            .limit(limit)
+            .lean<(Attendance & { _id: Types.ObjectId })[]>();
+    }
+
+    async clearPhotos(shiftId: Types.ObjectId): Promise<void> {
+        await this.attendanceModel.updateOne({ _id: shiftId }, { $unset: { checkInPhoto: '', checkOutPhoto: '' } });
     }
 
     async getShiftById(id: Types.ObjectId): Promise<(Attendance & { _id: Types.ObjectId }) | null> {

@@ -9,9 +9,14 @@ import { Branch } from '../libs/types/branch';
 import { MemberStatus, MemberType } from '../libs/enums/member.enum';
 import { uploadsDir } from '../libs/utils/config';
 import { nowInSeoul } from '../libs/utils/time';
+import AttendanceService from './Attendance.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const MAX_PHOTO_BYTES = 2_000_000;
+export const PHOTO_KEEP_MONTHS = 3;   // check-in photos are deleted 3 months after the shift
+const CLEANUP_BATCH = 200;
+
+const attendanceService = new AttendanceService();
 
 // The branch tablet: each branch has a secret link, each person a 4-digit code, each tablet check-in a photo.
 class KioskService {
@@ -114,6 +119,38 @@ class KioskService {
         const full = this.absolutePath(reference);
         return !!full && (await fs.stat(full).then(s => s.isFile(), () => false));
     }
+
+    // deletes the photos of shifts that started more than PHOTO_KEEP_MONTHS ago: the files, then the fields.
+    // Returns how many shifts were cleaned. The month folders left empty are removed too.
+    async deleteOldPhotos(now: Date = nowInSeoul()): Promise<number> {
+        const before = photoCutoff(now);
+        let cleaned = 0;
+        for (;;) {
+            const shifts = await attendanceService.getShiftsWithPhotosBefore(before, CLEANUP_BATCH);
+            if (shifts.length === 0) break;
+            for (const s of shifts) {
+                const folders = new Set<string>();
+                for (const ref of [s.checkInPhoto, s.checkOutPhoto]) {
+                    if (!ref) continue;
+                    await this.removePhoto(ref);
+                    const full = this.absolutePath(ref);
+                    if (full) folders.add(path.dirname(full));
+                }
+                await attendanceService.clearPhotos(s._id);
+                for (const dir of folders) await fs.rmdir(dir).catch(() => {});   // only succeeds once the month's folder is empty
+                cleaned++;
+            }
+        }
+        return cleaned;
+    }
+}
+
+// the same day and time PHOTO_KEEP_MONTHS calendar months earlier (31 May -> the last day of February)
+export function photoCutoff(now: Date): Date {
+    const year = now.getUTCFullYear();
+    const month = now.getUTCMonth() - PHOTO_KEEP_MONTHS;
+    const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    return new Date(Date.UTC(year, month, Math.min(now.getUTCDate(), lastDay), now.getUTCHours(), now.getUTCMinutes()));
 }
 
 // a tablet is set up for the branch: its people check in there, not on the phone (unless a manager allowed it today)

@@ -42,6 +42,7 @@ import { QtyChange } from './libs/utils/expressSubmit';
 import { taskController, startTaskSummaries } from './controllers/task.controller';
 import { kioskController } from './controllers/kiosk.controller';
 import { startKioskServer } from './kiosk/server';
+import { startPhotoCleanup } from './kiosk/cleanup';
 
 export interface SessionData {
     awaitingAction?: "checkin" | "checkout" | "register_branch_name" | "register_branch_location" | "edit_member_field";
@@ -158,6 +159,7 @@ async function main() {
     startExpressSubmitReminders(bot);
     startTaskSummaries(bot);
     const kioskServer = startKioskServer(bot.api);   // the branch tablet page
+    startPhotoCleanup();                            // tablet photos are kept for 3 months
     new ProductImageService().backfill(bot.api).catch((err) => console.error('product image backfill failed:', err));   // photos added before they were kept in the database
 
     // let a deploy or restart finish the update in progress

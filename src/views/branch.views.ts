@@ -101,6 +101,7 @@ export function branchSettingsMenuView(lang: Lang, branch: Branch) {
         .text(t(lang, 'bs.products'), `bs_p:${id}:0`).row()
         .text(t(lang, 'bs.managers'), `bs_m:${id}`).row()
         .text(t(lang, 'bs.groups'), `bs_g:${id}`).row()
+        .text(t(lang, 'menu.kiosk'), `ki_b:${id}`).row()   // set up the branch tablet, its link, codes, photos
         .text(t(lang, 'bs.back'), 'bs_back');
     return { text: `${t(lang, 'bs.branchTitle', { branch: branch.name })}\n${t(lang, 'bs.menuText')}`, keyboard };
 }

@@ -100,7 +100,7 @@ export function kioskPage(config: KioskPageConfig): string {
 
   var tabletLang = localStorage.getItem(TABLET_LANG_KEY) || 'uz';
   if (!C.texts[tabletLang]) tabletLang = 'uz';
-  var lang = tabletLang;                  // the person's language while they use it
+  var lang = tabletLang;                  // the language chosen on the tablet is used for every step
   var code = '', person = null, stream = null, idleTimer = null, busy = false;
 
   var $ = function (id) { return document.getElementById(id); };
@@ -188,8 +188,6 @@ export function kioskPage(config: KioskPageConfig): string {
       busy = false;
       if (data.status !== 200) { padError(failure(data)); return; }
       person = data;
-      lang = C.texts[data.lang] ? data.lang : tabletLang;
-      applyTexts();
       showWho();
     }).catch(function () { busy = false; padError(t('offline')); });
   }
@@ -250,7 +248,7 @@ export function kioskPage(config: KioskPageConfig): string {
     $('shutter').disabled = true;
     $('cam-msg').style.color = 'var(--muted)';
     $('cam-msg').textContent = t('saving');
-    api('/punch', { code: code, action: chosen, photo: dataUrl.split(',')[1] }).then(function (data) {
+    api('/punch', { code: code, action: chosen, lang: lang, photo: dataUrl.split(',')[1] }).then(function (data) {
       busy = false;
       $('cam-msg').style.color = '';
       if (data.status !== 200) {
@@ -278,7 +276,6 @@ export function kioskPage(config: KioskPageConfig): string {
     clearTimeout(idleTimer);
     stopCamera();
     busy = false; code = ''; person = null; chosen = null;
-    lang = tabletLang;
     applyTexts(); renderDots();
     $('pad-msg').textContent = '';
     show('s-pad');

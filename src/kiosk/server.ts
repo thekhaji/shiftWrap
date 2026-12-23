@@ -22,16 +22,23 @@ const clock = (d: Date) => `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 const langOf = (m: Member): Lang => (isLang(m.language) ? m.language : DEFAULT_LANG);
 
 // ---- wrong-code limit, per tablet link ----
+// Only links of real branches get here, and a link is forgotten once its minute is over.
 const wrong = new Map<string, { count: number; until: number }>();
-export function lockedOut(token: string, now = Date.now()): boolean {
+function wrongOf(token: string, now: number) {
     const w = wrong.get(token);
-    return !!w && w.until > now && w.count >= MAX_WRONG;
+    if (w && w.until <= now) { wrong.delete(token); return undefined; }
+    return w;
+}
+export function lockedOut(token: string, now = Date.now()): boolean {
+    const w = wrongOf(token, now);
+    return !!w && w.count >= MAX_WRONG;
 }
 export function noteWrongCode(token: string, now = Date.now()): void {
-    const w = wrong.get(token);
-    if (!w || w.until <= now) wrong.set(token, { count: 1, until: now + WRONG_WINDOW_MS });
-    else w.count++;
+    const w = wrongOf(token, now);
+    if (w) w.count++;
+    else wrong.set(token, { count: 1, until: now + WRONG_WINDOW_MS });
 }
+export const trackedTablets = () => wrong.size;   // for tests
 
 // the kiosk.* texts of every language, for the page
 function pageTexts(): Record<string, Record<string, string>> {
@@ -115,7 +122,7 @@ export function startKioskServer(api: Api): http.Server {
 
             // who is this, and are they at work?
             if (action === 'who') {
-                return json(res, 200, { name: member.name, lang: langOf(member), open: !!open, since: open ? clock(new Date(open.checkIn)) : null });
+                return json(res, 200, { name: member.name, open: !!open, since: open ? clock(new Date(open.checkIn)) : null });
             }
 
             // check in or out with the photo
@@ -133,7 +140,8 @@ export function startKioskServer(api: Api): http.Server {
                     : await attendanceService.checkOutMember(member._id, reference);
             } catch (err) {
                 await kioskService.removePhoto(reference);
-                if (err instanceof Errors) return json(res, 400, { message: errorText(langOf(member), err.message) });
+                // in the language chosen on the tablet
+                if (err instanceof Errors) return json(res, 400, { message: errorText(isLang(body.lang) ? body.lang : langOf(member), err.message) });
                 throw err;
             }
             const at = new Date(wanted === 'in' ? shift.checkIn : shift.checkOut!);

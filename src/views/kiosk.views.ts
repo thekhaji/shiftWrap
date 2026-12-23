@@ -16,7 +16,7 @@ export function kioskBranchPickerView(lang: Lang, branches: Branch[]) {
 }
 
 // the branch's tablet: set it up / get its link (main manager, boss, admin), and the day-to-day tools
-export function kioskHomeView(lang: Lang, branch: Branch, canLink: boolean) {
+export function kioskHomeView(lang: Lang, branch: Branch, canLink: boolean, backToSettings = false) {
     const id = branch._id.toString();
     const keyboard = new InlineKeyboard();
     if (canLink) {
@@ -28,6 +28,7 @@ export function kioskHomeView(lang: Lang, branch: Branch, canLink: boolean) {
         keyboard.text(t(lang, 'ki.btnCode'), `ki_rc:${id}`).row();
     }
     keyboard.text(t(lang, 'ki.btnPhotos'), `ki_f:${id}`).row();
+    if (backToSettings) keyboard.text(t(lang, 'bs.backShort'), `bs_b:${id}`);   // the admin came from Branch settings
     const status = t(lang, branch.kioskToken ? 'ki.statusOn' : 'ki.statusOff');
     return { text: t(lang, 'ki.home', { branch: branch.name, status }), keyboard };
 }

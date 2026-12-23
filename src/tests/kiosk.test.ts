@@ -50,3 +50,20 @@ test('the page script is valid JavaScript', async () => {
     const script = /<script>([\s\S]*)<\/script>/.exec(html)![1];
     assert.doesNotThrow(() => new Function(script));
 });
+
+test('a tablet is forgotten once its minute is over', async () => {
+    const { trackedTablets } = await import('../kiosk/server');
+    const token = 'b'.repeat(32);
+    noteWrongCode(token, 5_000_000);
+    const tracked = trackedTablets();
+    assert.equal(lockedOut(token, 5_000_000 + 60_001), false);
+    assert.equal(trackedTablets(), tracked - 1);
+});
+
+test('photos are kept for 3 calendar months', async () => {
+    const { photoCutoff } = await import('../models/Kiosk.service');
+    const iso = (d: Date) => d.toISOString().slice(0, 16);
+    assert.equal(iso(photoCutoff(new Date(Date.UTC(2026, 11, 24, 12, 30)))), '2026-09-24T12:30');
+    assert.equal(iso(photoCutoff(new Date(Date.UTC(2027, 1, 10)))), '2026-11-10T00:00');   // over the new year
+    assert.equal(iso(photoCutoff(new Date(Date.UTC(2027, 4, 31)))), '2027-02-28T00:00');   // 31 May -> last day of February
+});
