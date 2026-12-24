@@ -41,6 +41,9 @@ const branchSchema = new Schema(
             unique: true,
             sparse: true,
         },
+        phoneCheckInUntil: {
+            type: Date,     // a manager let everyone at this branch check in from the phone until then (Seoul time stored as UTC)
+        },
         threadIds: {
             order: {
                 type: Number,

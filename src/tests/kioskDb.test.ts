@@ -23,6 +23,7 @@ import { startKioskServer } from '../kiosk/server';
 import { MemberStatus, MemberType } from '../libs/enums/member.enum';
 import { Message } from '../libs/Errors';
 import { Member } from '../libs/types/member';
+import { Branch } from '../libs/types/branch';
 
 const kiosk = new KioskService();
 const attendance = new AttendanceService();
@@ -222,4 +223,29 @@ test('check-in and check-out still refuse a second time', async () => {
     await assert.rejects(attendance.checkInMember(m, b._id), (e: any) => e.message === Message.ALREADY_CHECKED_IN);
     await attendance.checkOutMember(m._id);
     await assert.rejects(attendance.checkOutMember(m._id), (e: any) => e.message === Message.NO_OPEN_SHIFT);
+});
+
+test('someone from another branch checks in on this tablet, and the shift counts for this branch', async () => {
+    const home = await branch();
+    const visited = await branch();
+    const token = await kiosk.newToken(visited._id);
+    const visitor = await member(home._id);
+    const code = await kiosk.ensureCode(visitor);
+    const r = await post(`/k/${token}/punch`, { code, action: 'in', photo: JPEG.toString('base64') });
+    assert.equal(r.status, 200);
+    const shift = await AttendanceModel.findOne({ memberId: visitor._id }).lean();
+    assert.equal(shift?.branchId.toString(), visited._id.toString());
+});
+
+test('the phone is allowed for everyone at a branch until midnight, and can be stopped', async () => {
+    const { phoneCheckInAllowed } = await import('../models/Kiosk.service');
+    const b = await branch();
+    await kiosk.newToken(b._id);
+    const now = new Date();
+    const read = async () => (await BranchModel.findById(b._id).lean<Branch>())!;
+    assert.equal(phoneCheckInAllowed(await read(), now), false);
+    await kiosk.allowPhoneToday(b._id);
+    assert.equal(phoneCheckInAllowed(await read(), now), true);
+    await kiosk.stopPhone(b._id);
+    assert.equal(phoneCheckInAllowed(await read(), now), false);
 });

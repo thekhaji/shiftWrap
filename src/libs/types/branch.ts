@@ -18,6 +18,7 @@ export interface Branch {
     productIds?: Types.ObjectId[];  // products this branch storage may order, set by admin
     cleaningGroupId?: number;   // group that receives the weekly cleaning slides
     kioskToken?: string;        // the secret in the branch tablet's link; set = check in on the tablet, not the phone
+    phoneCheckInUntil?: Date;   // a manager let everyone here use the phone until then (Seoul time stored as UTC)
     threadIds?:{
         "order": number;
         "ordered": number;

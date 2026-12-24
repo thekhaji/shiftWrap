@@ -20,7 +20,6 @@ export interface Member {
     bankName?: string;  //set by manager
     bankAccount?: string; //set by manager
     kioskCode?: string;         // the 4 digits typed on the branch tablet
-    phoneCheckInUntil?: Date;   // phone check-in allowed by a manager until then (Seoul time stored as UTC)
     createdAt: Date;
     updatedAt: Date;
 }

@@ -15,22 +15,9 @@ const branchService = new BranchService();
 const memberService = new MemberService();
 const kioskService = new KioskService();
 
-// A branch with a tablet checks in there: the phone only works for someone a manager allowed today.
-// Answers with the person's tablet code and returns false when the phone may not be used.
-async function phoneAllowed(ctx: MyContext): Promise<boolean> {
-    const member = ctx.from ? await memberService.getMemberByTelegramId(ctx.from.id) : null;
-    if (!member?.branchId) return true;   // the check-in itself says what is wrong
-    const branch = await branchService.getBranchById(member.branchId);
-    if (phoneCheckInAllowed(member, branch, nowInSeoul())) return true;
-    const code = await kioskService.ensureCode(member);
-    await ctx.reply(t(ctx.lang, 'ki.useTablet', { code }));
-    return false;
-}
-
 export function attendanceController(bot: Bot<MyContext>) {
     bot.hears(allLabels('menu.checkIn'), async (ctx) => {
         if (!ctx.from) return;
-        if (!(await phoneAllowed(ctx))) return;
         ctx.session.awaitingAction = "checkin";
         ctx.session.awaitingSince = Date.now();
         const view = askLocationView(ctx.lang);
@@ -39,7 +26,6 @@ export function attendanceController(bot: Bot<MyContext>) {
 
     bot.hears(allLabels('menu.checkOut'), async (ctx) => {
         if (!ctx.from) return;
-        if (!(await phoneAllowed(ctx))) return;
         ctx.session.awaitingAction = "checkout";
         ctx.session.awaitingSince = Date.now();
         const view = askLocationView(ctx.lang);
@@ -67,6 +53,13 @@ export function attendanceController(bot: Bot<MyContext>) {
 
         try {
             const nearestBranch = await branchService.findNearestBranch(latitude, longitude);
+            // a branch with a tablet: check in there (visitors from other branches too), unless the phone is allowed there today
+            if (!phoneCheckInAllowed(nearestBranch.branch, nowInSeoul())) {
+                const member = await memberService.getMemberByTelegramId(ctx.from.id);
+                const code = member ? await kioskService.ensureCode(member) : '—';
+                await ctx.reply(t(ctx.lang, 'ki.useTablet', { branch: nearestBranch.branch.name, code }));
+                return;
+            }
             if (action === "checkin") {
                 const shift = await attendanceService.checkIn(ctx.from.id, nearestBranch.branch._id);
                 await ctx.reply(t(ctx.lang, 'att.started', { time: new Date(shift.checkIn).toLocaleTimeString(undefined, { timeZone: 'UTC' }) }));

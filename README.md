@@ -72,8 +72,10 @@ Each branch can check in on a tablet instead of the phone (`src/kiosk/`, `kiosk.
 2. On the tablet the employee types the code, sees their name with **Check in** or **Check out** (only the one that fits can be
    pressed) and **Cancel**, then takes a photo with the front camera. The shift is recorded at the server's Seoul time, and the
    bot sends the person the time and today's tasks, as after a phone check-in.
-3. Once a branch has a tablet its people can't check in from the phone: the bot answers with their code. A manager or assistant
-   can **Allow phone today** for one person (until midnight) and give someone a **New code**.
+3. The branch where someone checks in decides: at a branch with a tablet everyone checks in on it, its own people and visitors
+   from other branches alike (a code works on every branch's tablet), and the bot's phone check-in answers with their code.
+   A manager or assistant can allow the **phone for everyone** at the branch until midnight (tablet broken, Wi-Fi down), or stop
+   it early, and give someone a **New code**.
 4. Photos are stored in `UPLOADS_DIR/attendance/YYYY-MM/`. Managers and assistants see their branch's, bosses and admins
    every branch's, under **📸 Check-in photos**.
 

@@ -772,7 +772,7 @@ export const uz = {
     "ki.btnSetup": "🖥 Planshetni sozlash",
     "ki.btnLink": "🔗 Planshet havolasi",
     "ki.btnNewLink": "♻️ Yangi havola",
-    "ki.btnPhone": "📱 Bugun telefondan ruxsat",
+    "ki.btnPhone": "📱 Bugun hammaga telefondan",
     "ki.btnCode": "🔢 Xodimga yangi kod",
     "ki.btnPhotos": "📸 Kelish-ketish suratlari",
     "ki.btnSetupYes": "✅ Sozlash",
@@ -782,10 +782,7 @@ export const uz = {
     "ki.link": "🔗 Bu havolani {branch} planshetida Chrome yoki Safari'da oching, kameraga ruxsat bering va bosh ekranga qo'shing:\n\n{url}\n\nHavolani hech kimga bermang: havola va kodi bor odam kela oladi.",
     "ki.noUrl": "Planshet sahifasi manzili serverda hali sozlanmagan (KIOSK_URL). Adminga murojaat qiling.",
     "ki.setupNotice": "🖥 {branch}da endi planshet bor. Kelganda va ketganda planshetda kodingizni kiriting va suratga tushing.\n\nKodingiz: {code}\nUni hech kimga aytmang.",
-    "ki.useTablet": "🖥 Iltimos, filial planshetida keling va keting: kodingizni kiriting, keyin suratga tushing.\n\nKodingiz: {code}",
-    "ki.pickPhone": "Bugun kim telefondan kela oladi (masalan, planshet buzilgan bo'lsa)?",
-    "ki.phoneDone": "📱 {name} bugun kun oxirigacha telefondan kelishi va ketishi mumkin.",
-    "ki.phoneNotice": "📱 {manager} bugun sizga telefondan kelish va ketishga ruxsat berdi.",
+    "ki.useTablet": "🖥 {branch}da planshet bor: iltimos, kelish va ketishni planshetda belgilang. Kodingizni kiriting, keyin suratga tushing.\n\nKodingiz: {code}\nU har bir filial planshetida ishlaydi.",
     "ki.pickCode": "Kimga yangi kod beriladi? Eski kodi darhol ishlamay qoladi.",
     "ki.codeDone": "🔢 {name}ga botda yangi kod yuborildi.",
     "ki.codeNotice": "🔢 Filial plansheti uchun yangi kodingiz: {code}\nEski kod endi ishlamaydi.",
@@ -818,6 +815,11 @@ export const uz = {
     "kiosk.offline": "Aloqa yo'q. Wi-Fi'ni tekshiring.",
     "kiosk.notFound": "Bu planshet havolasi endi ishlamaydi. Menejerdan yangisini so'rang.",
     "kiosk.changed": "Holatingiz shu orada o'zgardi. Kodni qayta kiriting.",
+    "ki.btnPhoneOff": "📵 Hozir planshetga qaytish",
+    "ki.phoneOn": "📱 Bugun yarim tungacha bu filialda hamma telefondan kelishi va ketishi mumkin.",
+    "ki.phoneAllDone": "📱 Yarim tungacha {branch}da kelgan va ketgan hamma telefondan foydalana oladi, boshqa filialdan kelganlar ham. Filial xodimlariga xabar berildi.",
+    "ki.phoneOffDone": "🖥 {branch} yana planshetga qaytdi: u yerda endi telefondan kelib-ketib bo'lmaydi.",
+    "ki.phoneBranchNotice": "📱 {manager}: bugun yarim tungacha {branch}da telefondan kelish va ketishni belgilashingiz mumkin.",
 } as const;
 
 export type TranslationKey = keyof typeof uz;

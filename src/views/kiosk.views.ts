@@ -16,7 +16,7 @@ export function kioskBranchPickerView(lang: Lang, branches: Branch[]) {
 }
 
 // the branch's tablet: set it up / get its link (main manager, boss, admin), and the day-to-day tools
-export function kioskHomeView(lang: Lang, branch: Branch, canLink: boolean, backToSettings = false) {
+export function kioskHomeView(lang: Lang, branch: Branch, canLink: boolean, phoneOpen: boolean, backToSettings = false) {
     const id = branch._id.toString();
     const keyboard = new InlineKeyboard();
     if (canLink) {
@@ -24,12 +24,13 @@ export function kioskHomeView(lang: Lang, branch: Branch, canLink: boolean, back
         else keyboard.text(t(lang, 'ki.btnSetup'), `ki_s:${id}`).row();
     }
     if (branch.kioskToken) {
-        keyboard.text(t(lang, 'ki.btnPhone'), `ki_ph:${id}`).row();
+        // the phone for everyone at this branch, for today (the tablet is broken, the Wi-Fi is down)
+        keyboard.text(t(lang, phoneOpen ? 'ki.btnPhoneOff' : 'ki.btnPhone'), `${phoneOpen ? 'ki_po' : 'ki_ph'}:${id}`).row();
         keyboard.text(t(lang, 'ki.btnCode'), `ki_rc:${id}`).row();
     }
     keyboard.text(t(lang, 'ki.btnPhotos'), `ki_f:${id}`).row();
     if (backToSettings) keyboard.text(t(lang, 'bs.backShort'), `bs_b:${id}`);   // the admin came from Branch settings
-    const status = t(lang, branch.kioskToken ? 'ki.statusOn' : 'ki.statusOff');
+    const status = t(lang, branch.kioskToken ? 'ki.statusOn' : 'ki.statusOff') + (branch.kioskToken && phoneOpen ? `\n\n${t(lang, 'ki.phoneOn')}` : '');
     return { text: t(lang, 'ki.home', { branch: branch.name, status }), keyboard };
 }
 
@@ -42,13 +43,13 @@ export function kioskConfirmView(lang: Lang, branch: Branch, kind: 'setup' | 'ne
     return { text: t(lang, kind === 'setup' ? 'ki.confirmSetup' : 'ki.confirmNew', { branch: branch.name }), keyboard };
 }
 
-// the people of the branch, to allow the phone, give a new code or see photos
-export function kioskMemberPickerView(lang: Lang, members: Member[], purpose: 'phone' | 'code' | 'photos') {
-    const prefix = { phone: 'ki_pa', code: 'ki_ra', photos: 'ki_fm' }[purpose];
+// the people of the branch, to give a new code or see photos
+export function kioskMemberPickerView(lang: Lang, members: Member[], purpose: 'code' | 'photos') {
+    const prefix = { code: 'ki_ra', photos: 'ki_fm' }[purpose];
     const keyboard = new InlineKeyboard();
     for (const m of members) keyboard.text(m.name, `${prefix}:${m._id}`).row();
     keyboard.text(t(lang, 'common.cancel'), 'ki_x');
-    const title = { phone: 'ki.pickPhone', code: 'ki.pickCode', photos: 'ki.pickPhotos' } as const;
+    const title = { code: 'ki.pickCode', photos: 'ki.pickPhotos' } as const;
     return { text: t(lang, members.length ? title[purpose] : 'ki.nobody'), keyboard };
 }
 

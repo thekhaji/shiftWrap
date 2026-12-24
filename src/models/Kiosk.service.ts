@@ -82,12 +82,17 @@ class KioskService {
 
     // ---- phone check-in exception ----
 
-    // the manager lets this person use the phone until the end of today (Seoul)
-    async allowPhoneToday(memberId: Types.ObjectId): Promise<Date> {
+    // everyone checking in or out at this branch may use the phone until the end of today (Seoul), visitors too
+    async allowPhoneToday(branchId: Types.ObjectId): Promise<Date> {
         const now = nowInSeoul();
         const until = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) + DAY_MS);
-        await MemberModel.updateOne({ _id: memberId }, { $set: { phoneCheckInUntil: until } });
+        await BranchModel.updateOne({ _id: branchId }, { $set: { phoneCheckInUntil: until } });
         return until;
+    }
+
+    // back to the tablet before the day is over
+    async stopPhone(branchId: Types.ObjectId): Promise<void> {
+        await BranchModel.updateOne({ _id: branchId }, { $unset: { phoneCheckInUntil: '' } });
     }
 
     // ---- photos ----
@@ -153,10 +158,15 @@ export function photoCutoff(now: Date): Date {
     return new Date(Date.UTC(year, month, Math.min(now.getUTCDate(), lastDay), now.getUTCHours(), now.getUTCMinutes()));
 }
 
-// a tablet is set up for the branch: its people check in there, not on the phone (unless a manager allowed it today)
-export function phoneCheckInAllowed(member: Pick<Member, 'phoneCheckInUntil'>, branch: Pick<Branch, 'kioskToken'> | null, now: Date): boolean {
-    if (!branch?.kioskToken) return true;
-    return !!member.phoneCheckInUntil && new Date(member.phoneCheckInUntil).getTime() > now.getTime();
+// The branch where someone checks in decides, not the branch they belong to: a branch with a tablet is checked in
+// on the tablet, by its own people and visitors alike, unless a manager allowed the phone there for today.
+export function phoneCheckInAllowed(branch: Pick<Branch, 'kioskToken' | 'phoneCheckInUntil'>, now: Date): boolean {
+    return !branch.kioskToken || phoneOpenToday(branch, now);
+}
+
+// a manager allowed the phone at this branch, and the day is not over yet
+export function phoneOpenToday(branch: Pick<Branch, 'phoneCheckInUntil'>, now: Date): boolean {
+    return !!branch.phoneCheckInUntil && new Date(branch.phoneCheckInUntil).getTime() > now.getTime();
 }
 
 // is this a JPEG image (the tablet always sends one)?

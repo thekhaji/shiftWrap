@@ -1,7 +1,8 @@
 import { Api, Bot, InputFile } from 'grammy';
 import { Types } from 'mongoose';
 import { MyContext } from '../server';
-import KioskService from '../models/Kiosk.service';
+import KioskService, { phoneOpenToday } from '../models/Kiosk.service';
+import { nowInSeoul } from '../libs/utils/time';
 import MemberService from '../models/Member.service';
 import BranchService from '../models/Branch.service';
 import AttendanceService from '../models/Attendance.service';
@@ -55,13 +56,13 @@ async function notify(api: Api, member: Member, text: string) {
 export function kioskController(bot: Bot<MyContext>) {
 
     async function home(ctx: MyContext, actor: Member, branch: Branch) {
-        const view = kioskHomeView(ctx.lang, branch, canLink(actor));
+        const view = kioskHomeView(ctx.lang, branch, canLink(actor), phoneOpenToday(branch, nowInSeoul()));
         await ctx.reply(view.text, { reply_markup: view.keyboard });
     }
 
     // opened from a list of branches: the boss's picker, or the admin's Branch settings (which it replaces, with a way back)
     async function homeInPlace(ctx: MyContext, actor: Member, branch: Branch) {
-        const view = kioskHomeView(ctx.lang, branch, canLink(actor), isAdmin(actor));
+        const view = kioskHomeView(ctx.lang, branch, canLink(actor), phoneOpenToday(branch, nowInSeoul()), isAdmin(actor));
         await ctx.editMessageText(view.text, { reply_markup: view.keyboard }).catch(() => ctx.reply(view.text, { reply_markup: view.keyboard }));
     }
 
@@ -172,25 +173,41 @@ export function kioskController(bot: Bot<MyContext>) {
 
     // ---- the day-to-day tools: allow the phone, a new code, photos ----
 
-    bot.callbackQuery(/^ki_(ph|rc|f):/, async (ctx) => {
+    // the phone for everyone checking in or out at this branch today: its own people and visitors from other branches
+    bot.callbackQuery(/^ki_ph:/, async (ctx) => {
+        const found = await branchOfTap(ctx);
+        if (!found) return;
+        const { actor, branch } = found;
+        if (!branch.kioskToken) return ctx.answerCallbackQuery();
+        await ctx.answerCallbackQuery();
+        await ctx.editMessageReplyMarkup().catch(() => {});
+        await kioskService.allowPhoneToday(branch._id);
+        await ctx.reply(t(ctx.lang, 'ki.phoneAllDone', { branch: branch.name }));
+        for (const m of await memberService.getActiveMembersByBranch(branch._id)) {
+            if (!m._id.equals(actor._id)) await notify(ctx.api, m, t(langOf(m), 'ki.phoneBranchNotice', { branch: branch.name, manager: actor.name }));
+        }
+        const updated = await branchService.getBranchById(branch._id);
+        if (updated) await home(ctx, actor, updated);
+    });
+
+    bot.callbackQuery(/^ki_po:/, async (ctx) => {
         const found = await branchOfTap(ctx);
         if (!found) return;
         await ctx.answerCallbackQuery();
-        const purpose = ({ ki_ph: 'phone', ki_rc: 'code', ki_f: 'photos' } as const)[ctx.callbackQuery.data.split(':')[0] as 'ki_ph' | 'ki_rc' | 'ki_f'];
-        const view = kioskMemberPickerView(ctx.lang, await memberService.getActiveMembersByBranch(found.branch._id), purpose);
-        await ctx.reply(view.text, { reply_markup: view.keyboard });
+        await ctx.editMessageReplyMarkup().catch(() => {});
+        await kioskService.stopPhone(found.branch._id);
+        await ctx.reply(t(ctx.lang, 'ki.phoneOffDone', { branch: found.branch.name }));
+        const updated = await branchService.getBranchById(found.branch._id);
+        if (updated) await home(ctx, found.actor, updated);
     });
 
-    bot.callbackQuery(/^ki_pa:/, async (ctx) => {
-        const found = await memberOfTap(ctx);
+    bot.callbackQuery(/^ki_(rc|f):/, async (ctx) => {
+        const found = await branchOfTap(ctx);
         if (!found) return;
         await ctx.answerCallbackQuery();
-        await ctx.editMessageReplyMarkup().catch(() => {});
-        await kioskService.allowPhoneToday(found.member._id);
-        await ctx.reply(t(ctx.lang, 'ki.phoneDone', { name: found.member.name }));
-        if (!found.member._id.equals(found.actor._id)) {
-            await notify(ctx.api, found.member, t(langOf(found.member), 'ki.phoneNotice', { manager: found.actor.name }));
-        }
+        const purpose = ({ ki_rc: 'code', ki_f: 'photos' } as const)[ctx.callbackQuery.data.split(':')[0] as 'ki_rc' | 'ki_f'];
+        const view = kioskMemberPickerView(ctx.lang, await memberService.getActiveMembersByBranch(found.branch._id), purpose);
+        await ctx.reply(view.text, { reply_markup: view.keyboard });
     });
 
     bot.callbackQuery(/^ki_ra:/, async (ctx) => {

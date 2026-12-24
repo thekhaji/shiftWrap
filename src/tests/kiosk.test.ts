@@ -8,13 +8,12 @@ import { uz } from '../libs/i18n/uz';
 
 const at = (h: number) => new Date(Date.UTC(2026, 11, 24, h, 0));
 
-test('the phone works until the branch gets a tablet, then only with a manager\'s permission for the day', () => {
-    assert.equal(phoneCheckInAllowed({}, null, at(9)), true);                            // no branch found: the check-in says why
-    assert.equal(phoneCheckInAllowed({}, {}, at(9)), true);                              // no tablet yet
-    assert.equal(phoneCheckInAllowed({}, { kioskToken: 'x' }, at(9)), false);            // tablet: not on the phone
-    const allowed = { phoneCheckInUntil: new Date(Date.UTC(2026, 11, 25)) };             // allowed until midnight
-    assert.equal(phoneCheckInAllowed(allowed, { kioskToken: 'x' }, at(23)), true);
-    assert.equal(phoneCheckInAllowed(allowed, { kioskToken: 'x' }, new Date(Date.UTC(2026, 11, 25, 0, 0))), false);
+test('the branch where someone checks in decides: a tablet there, unless the phone is allowed there today', () => {
+    assert.equal(phoneCheckInAllowed({}, at(9)), true);                                  // no tablet at this branch: the phone works, for visitors too
+    assert.equal(phoneCheckInAllowed({ kioskToken: 'x' }, at(9)), false);               // tablet: everyone uses it, visitors too
+    const open = { kioskToken: 'x', phoneCheckInUntil: new Date(Date.UTC(2026, 11, 25)) };   // a manager allowed the phone until midnight
+    assert.equal(phoneCheckInAllowed(open, at(23)), true);
+    assert.equal(phoneCheckInAllowed(open, new Date(Date.UTC(2026, 11, 25, 0, 0))), false);   // the next day: the tablet again
 });
 
 test('only a JPEG is stored as a photo', () => {

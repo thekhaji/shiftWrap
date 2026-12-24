@@ -61,9 +61,6 @@ const memberSchema = new Schema({
         unique: true,
         sparse: true
     },
-    phoneCheckInUntil: {
-        type: Date      // a manager let this person check in from the phone until then (Seoul time stored as UTC)
-    },
 },
     {timestamps: true}
 );
