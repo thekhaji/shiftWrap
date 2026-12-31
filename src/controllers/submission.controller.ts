@@ -10,7 +10,7 @@ import { Attendance } from '../libs/types/attendance';
 import { Member } from '../libs/types/member';
 import { MemberStatus, MemberType } from '../libs/enums/member.enum';
 import { allLabels, DEFAULT_LANG, monthNames, t } from '../libs/i18n';
-import { buildPlan, judgeReportFile, readEditedReport, reportMetaText, ShiftPlan } from '../libs/utils/reportEdit';
+import { buildPlan, judgeReportFile, matchRowsToShifts, readEditedReport, ReportMeta, reportMetaText, ShiftPlan } from '../libs/utils/reportEdit';
 import { formatMoney } from '../libs/utils/payrollChart';
 import { reportMonthSeoul } from '../libs/utils/date';
 import { approvalRequestView, branchPickerView } from '../views/index';
@@ -130,7 +130,8 @@ export async function startSubmission(ctx: MyContext, subject: Member, branchId:
     const keyboard = new InlineKeyboard()
         .text(t(ctx.lang, 'sub.btnAsIs'), 'sub_as_is')
         .text(t(ctx.lang, 'common.cancel'), 'sub_cancel');
-    await ctx.replyWithDocument(new InputFile(file, `${subject.name}_${month}_${year}.xlsx`), { caption, reply_markup: keyboard });
+    // its own name, so it is not mixed up with the report from «📊 Report», which has the same look
+    await ctx.replyWithDocument(new InputFile(file, `${subject.name}_${month}_${year}_edit.xlsx`), { caption, reply_markup: keyboard });
 }
 
 export function submissionController(bot: Bot<MyContext>) {
@@ -213,8 +214,26 @@ export function submissionController(bot: Bot<MyContext>) {
             return;
         }
 
+        // A report without the hidden id: the one to look at from «📊 Report», or an app dropped the hidden column.
+        // It is taken only during a submission, for that person and month: the name on it and every date must match.
+        const noId = !parsed.meta;
+        if (noId && !pending) {
+            await ctx.reply(t(ctx.lang, 'sub.useSubmitFile'));
+            return;
+        }
+        const meta: ReportMeta = parsed.meta ?? {
+            memberId: pending!.forMemberId ?? actor._id.toString(), branchId: pending!.branchId, year: pending!.year, month: pending!.month,
+        };
+        if (noId) {
+            const prefix = `${meta.year}-${String(meta.month).padStart(2, '0')}-`;
+            if (!parsed.rows.every(r => r.date.startsWith(prefix))) {
+                console.warn(`report file without id refused: dates outside ${prefix}, sent by ${actor._id}`);
+                await ctx.reply(t(ctx.lang, 'sub.wrongFile'));
+                return;
+            }
+        }
+
         // the file says whose report it is; it is accepted for the current report month, or the month the bot last gave out
-        const meta = parsed.meta;
         const openMonths = [reportMonthSeoul(), ...(pending ? [{ year: pending.year, month: pending.month }] : [])];
         const verdict = judgeReportFile(meta, { memberId: actor._id.toString(), forMemberId: pending?.forMemberId }, openMonths);
         if (verdict === 'otherPerson' || verdict === 'oldMonth') {
@@ -234,6 +253,11 @@ export function submissionController(bot: Bot<MyContext>) {
             return;
         }
         const member = who.subject;
+        if (noId && parsed.name.toLowerCase() !== member.name.trim().toLowerCase()) {
+            console.warn(`report file without id refused: it is "${parsed.name}", expected "${member.name}"`);
+            await ctx.reply(t(ctx.lang, 'sub.wrongFile'));
+            return;
+        }
         const branchId = new Types.ObjectId(state.branchId);
         if (await payrollService.isClosed(branchId, state.year, state.month)) {
             ctx.session.submitReport = undefined;
@@ -247,7 +271,10 @@ export function submissionController(bot: Bot<MyContext>) {
             await ctx.reply(t(ctx.lang, 'sub.wrongFile'));
             return;
         }
-        const result = buildPlan(parsed.rows, shifts, state.year, state.month, member.hourlyRate);
+        // without the ids each row is matched to that day's shift
+        const rows = noId ? matchRowsToShifts(parsed.rows, shifts) : parsed.rows;
+        if (noId) console.log(`report of ${member._id} read without the hidden id (${rows.length} rows)`);
+        const result = buildPlan(rows, shifts, state.year, state.month, member.hourlyRate);
         if ('errors' in result) {
             const list = result.errors.slice(0, MAX_LISTED_CHANGES).map(e => t(ctx.lang, e.key, { row: e.row })).join('\n');
             await ctx.reply(t(ctx.lang, 'sub.errors', { list }));

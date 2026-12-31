@@ -21,6 +21,7 @@ function bossFeatures(keyboard: Keyboard, lang: Lang, assignManager: boolean, ad
     keyboard.text(t(lang, 'menu.payroll')).text(t(lang, 'menu.payrollStatus')).row();
     keyboard.text(t(lang, 'menu.expressReport')).row();
     keyboard.text(t(lang, 'menu.requests')).row();
+    keyboard.text(t(lang, 'menu.docs')).row();
     if (advances) keyboard.text(t(lang, 'menu.advances')).row();
     if (assignManager) keyboard.text(t(lang, 'menu.assignManager')).row();
 }
@@ -42,6 +43,7 @@ async function mainMenuKeyboard(member?: Member) {
             return keyboard.text(t(lang, 'menu.adminPanel')).resized().persistent();
         }
         keyboard.text(t(lang, 'menu.employees')).row();
+        keyboard.text(t(lang, 'menu.docs')).row();
         keyboard.text(t(lang, 'menu.inviteBoss')).row();
         keyboard.text(t(lang, 'menu.storage')).row();
         keyboard.text(t(lang, 'menu.branchSettings')).row();
@@ -53,8 +55,10 @@ async function mainMenuKeyboard(member?: Member) {
         return keyboard.text(t(lang, 'menu.bossPanel')).resized().persistent();
     }
 
-    // a driver only receives Express orders: nothing to tap but the language
-    if (member?.type === "DRIVER" || member?.type === "VEG_DRIVER") return new Keyboard().text(t(lang, 'menu.language')).resized().persistent();
+    // a driver only receives orders: their own papers and the language
+    if (member?.type === "DRIVER" || member?.type === "VEG_DRIVER") {
+        return new Keyboard().text(t(lang, 'menu.myDocs')).row().text(t(lang, 'menu.language')).resized().persistent();
+    }
 
     // the owner of a guest restaurant: Express order (while it has access) and the language, nothing else
     if (member && hasManagerPermission(member) && await branchIsGuest(member.branchId)) {
@@ -83,6 +87,7 @@ async function mainMenuKeyboard(member?: Member) {
             keyboard.text(t(lang, 'menu.branchReport')).row();
             keyboard.text(t(lang, 'menu.payroll')).text(t(lang, 'menu.payrollStatus')).row();
             keyboard.text(t(lang, 'menu.requestAdvance')).row();
+            keyboard.text(t(lang, 'menu.docs')).row();   // the papers of the branch's people
         }
         keyboard.text(t(lang, 'menu.requests')).row();
         if (await hasOpenAdvance(member)) keyboard.text(t(lang, 'menu.advances')).row();
@@ -102,6 +107,7 @@ async function mainMenuKeyboard(member?: Member) {
         .text(t(lang, 'menu.tasks'))
         .row()
         .text(t(lang, 'menu.history'))
+        .text(t(lang, 'menu.myDocs'))
         .row();
     if (member && await hasOpenAdvance(member)) employeeKeyboard.text(t(lang, 'menu.advances')).row();
     employeeKeyboard.text(t(lang, 'menu.language'));

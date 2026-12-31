@@ -23,9 +23,10 @@ export interface ShiftPlan {
 
 export interface ExistingShift { _id: Types.ObjectId; checkIn: Date; checkOut?: Date | null }
 
-interface ParsedRow {
+export interface ParsedRow {
     row: number;                 // spreadsheet row, for error messages
     day: number;
+    date: string;                // yyyy-mm-dd, as printed in the Days column
     shiftId?: string;
     from: number | null | 'bad'; // minutes after midnight, empty, or unreadable
     to: number | null | 'bad';
@@ -45,7 +46,7 @@ function parseTime(value: ExcelJS.CellValue): number | null | 'bad' {
     }
     if (typeof value === 'string') {
         const text = value.trim();
-        if (EMPTY_TEXTS.has(text)) return null;
+        if (EMPTY_TEXTS.has(text) || text.startsWith('⚠')) return null;   // "⚠️ No check-out" in the report to read
         const m = /^(\d{1,2})[:.](\d{2})\s*(am|pm)?$/i.exec(text);
         if (!m) return 'bad';
         let hours = Number(m[1]);
@@ -98,11 +99,12 @@ export function judgeReportFile(
     return own ? 'self' : 'onBehalf';
 }
 
-// Reads a report file the bot made. The file says itself whose report it is (the hidden id), so the caller
-// checks that against who sent it; 'wrongFile' means it is not a file to fill in made by the bot at all.
+// Reads a report file the bot made. Normally the file says itself whose report it is (the hidden id, `meta`) and which
+// shift each row is. A report without it (the one to look at from «📊 Report», or an app that dropped the hidden column)
+// still reads when it has the report's layout: `meta` is then null and the caller decides whose it is.
 export async function readEditedReport(
     buffer: Buffer
-): Promise<{ meta: ReportMeta; rows: ParsedRow[] } | { error: 'unreadable' | 'wrongFile' }> {
+): Promise<{ meta: ReportMeta | null; name: string; rows: ParsedRow[] } | { error: 'unreadable' | 'wrongFile' }> {
     const workbook = new ExcelJS.Workbook();
     try {
         await workbook.xlsx.load(buffer as any);
@@ -115,24 +117,54 @@ export async function readEditedReport(
     const inG = parseMeta(cellText(sheet.getCell('G1').value));
     const inF = inG ? null : parseMeta(cellText(sheet.getCell('F1').value));
     const meta = inG ?? inF;
-    if (!meta) return { error: 'wrongFile' };
-    const idColumn = inG ? 7 : 6;
+    const idColumn = inG ? 7 : inF ? 6 : 0;
 
+    let looksLikeReport = false;
     const rows: ParsedRow[] = [];
     sheet.eachRow((row, rowNumber) => {
-        const day = row.getCell(1).value;
-        const date = row.getCell(2).value;
+        if (cellText(row.getCell(1).value).trim() === 'Number of days' && cellText(row.getCell(3).value).trim() === 'From') looksLikeReport = true;
+        const day = Number(cellText(row.getCell(1).value));
+        const date = dateCell(row.getCell(2).value);
         // day rows only; the title and summary rows don't have a number + a yyyy-mm-dd date
-        if (typeof day !== 'number' || typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+        if (!Number.isInteger(day) || day < 1 || day > 31 || !date) return;
         rows.push({
             row: rowNumber,
             day,
-            shiftId: cellText(row.getCell(idColumn).value) || undefined,
+            date,
+            shiftId: idColumn ? cellText(row.getCell(idColumn).value) || undefined : undefined,
             from: parseTime(row.getCell(3).value),
             to: parseTime(row.getCell(4).value),
         });
     });
-    return { meta, rows };
+    if (!meta && !(looksLikeReport && rows.length > 0)) return { error: 'wrongFile' };
+    return { meta, name: cellText(sheet.getCell('B1').value).trim(), rows };
+}
+
+// "2026-12-01" as text, or as a date some apps turn it into
+function dateCell(value: ExcelJS.CellValue): string | null {
+    if (value instanceof Date) return dateText(value);
+    // a date without its format comes back as Excel's day number (1970-01-01 is 25569)
+    if (typeof value === 'number' && value > 40000 && value < 80000) return dateText(new Date(Math.round((value - 25569) * 86_400_000)));
+    const text = cellText(value).trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : null;
+}
+
+// A report without the hidden ids: each row is matched to the person's shift on that day, in order
+// (the first row of a day = the first shift that day). Rows beyond the shifts of a day are days filled in.
+export function matchRowsToShifts(rows: ParsedRow[], shifts: ExistingShift[]): ParsedRow[] {
+    const byDay = new Map<string, ExistingShift[]>();
+    for (const s of [...shifts].sort((a, b) => new Date(a.checkIn).getTime() - new Date(b.checkIn).getTime())) {
+        const key = dateText(new Date(s.checkIn));
+        byDay.set(key, [...(byDay.get(key) ?? []), s]);
+    }
+    const used = new Map<string, number>();
+    return rows.map(r => {
+        if (r.shiftId) return r;
+        const n = used.get(r.date) ?? 0;
+        const shift = byDay.get(r.date)?.[n];
+        used.set(r.date, n + 1);
+        return shift ? { ...r, shiftId: shift._id.toString() } : r;
+    });
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');

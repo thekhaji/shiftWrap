@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
 import { Types } from 'mongoose';
 import ReportService from '../models/Report.service';
-import { buildPlan, judgeReportFile, readEditedReport } from '../libs/utils/reportEdit';
+import { buildPlan, judgeReportFile, matchRowsToShifts, readEditedReport } from '../libs/utils/reportEdit';
 
 const memberId = new Types.ObjectId();
 const branchId = new Types.ObjectId();
@@ -120,6 +120,34 @@ test('an empty day shows "-" and counts as empty, and a filled-in day counts its
     const cleared = await plan(await edit(await download(), row => { row(1).getCell(3).value = '-'; row(1).getCell(4).value = '—'; }));
     assert.ok('plan' in cleared);
     assert.equal(cleared.plan.deletes.length, 1);
+});
+
+test('the report from «📊 Report» (no hidden ids) can be sent back too: rows are matched to the shifts by day', async () => {
+    const readOnly = await new ReportService().generateReportFile(member, shifts, 2026, 9);
+    const parsed = await readEditedReport(readOnly);
+    assert.ok('rows' in parsed);
+    assert.equal(parsed.meta, null);
+    assert.equal(parsed.name, 'Aziza');
+    assert.ok(parsed.rows.every(r => r.date.startsWith('2026-09-')));
+    // unchanged: nothing to change, even the shift without a check-out ("⚠️ No check-out")
+    const same = buildPlan(matchRowsToShifts(parsed.rows, shifts), shifts, 2026, 9, 10000);
+    assert.ok('plan' in same, JSON.stringify(same));
+    assert.equal(same.plan.changeCount, 0);
+
+    // edited: day 1 ends at 18:00 and the second shift of day 2 starts at 15:00
+    const edited = await edit(readOnly, row => { row(1).getCell(4).value = '18:00'; row(2, 1).getCell(3).value = '15:00'; });
+    const p2 = await readEditedReport(edited);
+    assert.ok('rows' in p2);
+    const changed = buildPlan(matchRowsToShifts(p2.rows, shifts), shifts, 2026, 9, 10000);
+    assert.ok('plan' in changed, JSON.stringify(changed));
+    assert.deepEqual(changed.plan.updates.map(u => u.id).sort(), [shifts[0]._id.toString(), shifts[2]._id.toString()].sort());
+});
+
+test('a date some app turned into a real date still reads', async () => {
+    const edited = await edit(await download(), row => { row(1).getCell(2).value = new Date(Date.UTC(2026, 8, 1)); });
+    const parsed = await readEditedReport(edited);
+    assert.ok('rows' in parsed);
+    assert.equal(parsed.rows.find(r => r.day === 1)?.date, '2026-09-01');
 });
 
 test('the file says itself whose report it is', async () => {

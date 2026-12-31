@@ -43,6 +43,9 @@ import { taskController, startTaskSummaries } from './controllers/task.controlle
 import { kioskController } from './controllers/kiosk.controller';
 import { startKioskServer } from './kiosk/server';
 import { startPhotoCleanup } from './kiosk/cleanup';
+import { documentController, startDocumentReminders } from './controllers/document.controller';
+import { DocFile } from './schema/EmployeeDocument.model';
+import { DocKind } from './libs/utils/documents';
 
 export interface SessionData {
     awaitingAction?: "checkin" | "checkout" | "register_branch_name" | "register_branch_location" | "edit_member_field";
@@ -86,6 +89,11 @@ export interface SessionData {
         advanceId?: string;
         repaymentId?: string;
     };
+    docUpload?: {                  // an ID card / work permit / health check-up being sent: its files so far, then the end date
+        kind: DocKind;
+        step: 'front' | 'back' | 'file' | 'date';
+        files: DocFile[];
+    };
     tasks?: {                      // a checklist task being added, a task being given, or a comment / photo about work done
         step: 'title' | 'giveText' | 'doneProof' | 'selfProof' | 'prioTitle' | 'prioDay' | 'prioPick';
         picks?: string[];          // checklist tasks picked for a day
@@ -128,6 +136,7 @@ async function main() {
     languageController(bot); // first: its middleware resets pending prompts on menu taps
     advanceController(bot);  // early: a proof can be a photo or a file, which other flows would otherwise take
     taskController(bot);     // early too: a photo of work done must not reach the cleaning flow
+    documentController(bot); // early as well: a photo of an ID card belongs to no other flow
     memberController(bot);
     attendanceController(bot);
     kioskController(bot);
@@ -158,6 +167,7 @@ async function main() {
     startAdvanceReminders(bot);
     startExpressSubmitReminders(bot);
     startTaskSummaries(bot);
+    startDocumentReminders(bot);                    // ID card, work permit, health check-up: 30 / 7 days before and on the day
     const kioskServer = startKioskServer(bot.api);   // the branch tablet page
     startPhotoCleanup();                            // tablet photos are kept for 3 months
     new ProductImageService().backfill(bot.api).catch((err) => console.error('product image backfill failed:', err));   // photos added before they were kept in the database

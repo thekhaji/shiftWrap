@@ -23,6 +23,7 @@ export function navigationController(bot: Bot<MyContext>) {
             ctx.session.editingField = undefined;
             ctx.session.cleaning = undefined;
             ctx.session.submitReport = undefined;
+            ctx.session.docUpload = undefined;   // files it stored are removed by the daily clean-up
             ctx.session.expressProduct = undefined;
             ctx.session.editProduct = undefined;
             ctx.session.guestFlow = undefined;

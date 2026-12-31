@@ -44,6 +44,12 @@ Use a separate bot token and a separate database for development and production.
   If someone never submits, the main manager, a boss or an admin presses **Submit for {name}** in **Payroll status**:
   their recorded hours are submitted as they are (not possible while a shift has no check-out) and the employee is told.
   A manager, boss or admin can reopen a closed month from **Payroll status**.
+- **Documents:** everyone who works for us (employees, managers, assistants, drivers; not bosses, admins or guest owners) adds
+  in **🪪 My documents** their ID card (front and back), work permit and health check-up, each a photo or PDF with the date it is valid until.
+  The files are kept on the server in `uploads/documents/`; a new upload replaces and deletes the old one.
+  Bosses and admins see everyone's in **🪪 Employee documents**, the main manager the people of their branch (assistants don't).
+  30 days and 7 days before a document ends, and on the day, the employee and the branch's main manager are reminded
+  (bosses and admins for drivers or a branch without one), once each, between 09:00 and 21:00 Seoul time.
 - **Manager and assistant:** a manager without a role (created before assistants existed) counts as the main manager.
   Report approvals go to the main manager only; with none, to the bosses and admins.
 - **Order groups:** assigning an order group creates its three topics (new, ordered, received) in the group.
