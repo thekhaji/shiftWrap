@@ -31,6 +31,10 @@ interface ParsedRow {
     to: number | null | 'bad';
 }
 
+// what the file to fill in shows in a From / To cell with no time; typing "-" there clears a time too
+export const EMPTY_TIME = '-';
+const EMPTY_TEXTS = new Set(['', '-', '–', '—']);
+
 // "09:30" out of whatever the spreadsheet app saved: a day fraction, a date-time, text or a formula result
 function parseTime(value: ExcelJS.CellValue): number | null | 'bad' {
     if (value === null || value === undefined || value === '') return null;
@@ -41,7 +45,7 @@ function parseTime(value: ExcelJS.CellValue): number | null | 'bad' {
     }
     if (typeof value === 'string') {
         const text = value.trim();
-        if (!text) return null;
+        if (EMPTY_TEXTS.has(text)) return null;
         const m = /^(\d{1,2})[:.](\d{2})\s*(am|pm)?$/i.exec(text);
         if (!m) return 'bad';
         let hours = Number(m[1]);
@@ -68,10 +72,37 @@ function cellText(value: ExcelJS.CellValue): string {
     return String(value);
 }
 
+// what the hidden id in row 1 says: whose file it is, for which branch and month
+export interface ReportMeta { memberId: string; branchId: string; year: number; month: number }
+
+export function reportMetaText(m: ReportMeta): string {
+    return `shiftwrap:${m.memberId}:${m.branchId}:${m.year}:${m.month}`;
+}
+
+function parseMeta(text: string): ReportMeta | null {
+    const m = /^shiftwrap:([0-9a-f]{24}):([0-9a-f]{24}):(\d{4}):(\d{1,2})$/.exec(text.trim());
+    return m ? { memberId: m[1], branchId: m[2], year: Number(m[3]), month: Number(m[4]) } : null;
+}
+
+// Whose report a sent-back file is, judged by the file itself rather than by the last file the bot handed out
+// (tapping Submit report again, picking another branch or any menu button changes that, and the right file was refused):
+// the sender's own report, or the one their manager is submitting for them, for a month that can still be submitted.
+export function judgeReportFile(
+    meta: ReportMeta,
+    sender: { memberId: string; forMemberId?: string },
+    openMonths: { year: number; month: number }[]
+): 'self' | 'onBehalf' | 'otherPerson' | 'oldMonth' {
+    const own = meta.memberId === sender.memberId;
+    if (!own && meta.memberId !== sender.forMemberId) return 'otherPerson';
+    if (!openMonths.some(m => m.year === meta.year && m.month === meta.month)) return 'oldMonth';
+    return own ? 'self' : 'onBehalf';
+}
+
+// Reads a report file the bot made. The file says itself whose report it is (the hidden id), so the caller
+// checks that against who sent it; 'wrongFile' means it is not a file to fill in made by the bot at all.
 export async function readEditedReport(
-    buffer: Buffer,
-    expectedMeta: string
-): Promise<{ rows: ParsedRow[] } | { error: 'unreadable' | 'wrongFile' }> {
+    buffer: Buffer
+): Promise<{ meta: ReportMeta; rows: ParsedRow[] } | { error: 'unreadable' | 'wrongFile' }> {
     const workbook = new ExcelJS.Workbook();
     try {
         await workbook.xlsx.load(buffer as any);
@@ -81,9 +112,11 @@ export async function readEditedReport(
     const sheet = workbook.worksheets[0];
     if (!sheet) return { error: 'unreadable' };
     // the id sits in column G; files downloaded before the Real time column was added keep it in column F
-    const idColumn = cellText(sheet.getCell('G1').value) === expectedMeta ? 7
-        : cellText(sheet.getCell('F1').value) === expectedMeta ? 6 : 0;
-    if (!idColumn) return { error: 'wrongFile' };
+    const inG = parseMeta(cellText(sheet.getCell('G1').value));
+    const inF = inG ? null : parseMeta(cellText(sheet.getCell('F1').value));
+    const meta = inG ?? inF;
+    if (!meta) return { error: 'wrongFile' };
+    const idColumn = inG ? 7 : 6;
 
     const rows: ParsedRow[] = [];
     sheet.eachRow((row, rowNumber) => {
@@ -99,7 +132,7 @@ export async function readEditedReport(
             to: parseTime(row.getCell(4).value),
         });
     });
-    return { rows };
+    return { meta, rows };
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');

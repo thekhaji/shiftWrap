@@ -45,12 +45,23 @@ test('the printed rows add up to the printed total, and the wage follows from it
     const minutes = shifts.reduce((sum, s) => sum + shiftMinutes(s.checkIn, s.checkOut), 0);
     assert.equal(minutes, 95 * 60);   // every shift rounded to whole hours: 95:00
 
-    // the report an employee or manager downloads: the total is text, so no viewer can wrap it at 24 hours
+    // the report an employee or manager downloads: From / To are plain "HH:00" text (no date), each row's
+    // Total Hours is a whole number, and the total is the sum of those rows
     const book = new ExcelJS.Workbook();
     await book.xlsx.load((await new ReportService().generateReportFile(member, shifts as any, 2026, 11)) as any);
     const cells = new Map<string, unknown>();
-    book.worksheets[0].eachRow(row => cells.set(String(row.getCell(1).value), row.getCell(5).value));
-    assert.equal(cells.get('Total Worked Hours'), '95:00');
+    let rowHours = 0;
+    book.worksheets[0].eachRow(row => {
+        cells.set(String(row.getCell(1).value), row.getCell(5).value);
+        if (typeof row.getCell(1).value === 'number' && row.getCell(5).value !== null) {
+            assert.match(String(row.getCell(3).value), /^\d{2}:00$/);
+            assert.match(String(row.getCell(4).value), /^\d{2}:00$/);
+            assert.ok(Number.isInteger(row.getCell(5).value), String(row.getCell(5).value));
+            rowHours += row.getCell(5).value as number;
+        }
+    });
+    assert.equal(rowHours, 95);
+    assert.equal(cells.get('Total Worked Hours'), 95);
     assert.equal(cells.get('Total wage'), Math.round((minutes / 60) * 10400));   // 988000
 
     // the file to fill in keeps a live total
@@ -59,6 +70,13 @@ test('the printed rows add up to the printed total, and the wage follows from it
     let formula: unknown;
     editable.worksheets[0].eachRow(row => { if (row.getCell(1).value === 'Total Worked Hours') formula = (row.getCell(5).value as any)?.formula; });
     assert.match(String(formula), /^SUM\(E\d+:E\d+\)$/);
+    // each day's hours are worked out the bot's way: both times rounded to the hour, then the difference
+    let dayFormula: unknown, dayResult: unknown;
+    editable.worksheets[0].eachRow(row => {
+        if (row.getCell(1).value === 1 && row.getCell(3).value) { dayFormula = (row.getCell(5).value as any)?.formula; dayResult = (row.getCell(5).value as any)?.result; }
+    });
+    assert.match(String(dayFormula), /ROUND\(HOUR\(D\d+\)\+MINUTE\(D\d+\)\/60,0\)/);
+    assert.equal(dayResult, 7);   // 19:26 -> 19:00, 02:01 -> 02:00 next day
 });
 
 test('the manager submitting for an employee gets texts in every language', async () => {

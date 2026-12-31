@@ -10,7 +10,7 @@ import { Attendance } from '../libs/types/attendance';
 import { Member } from '../libs/types/member';
 import { MemberStatus, MemberType } from '../libs/enums/member.enum';
 import { allLabels, DEFAULT_LANG, monthNames, t } from '../libs/i18n';
-import { buildPlan, readEditedReport, ShiftPlan } from '../libs/utils/reportEdit';
+import { buildPlan, judgeReportFile, readEditedReport, reportMetaText, ShiftPlan } from '../libs/utils/reportEdit';
 import { formatMoney } from '../libs/utils/payrollChart';
 import { reportMonthSeoul } from '../libs/utils/date';
 import { approvalRequestView, branchPickerView } from '../views/index';
@@ -180,25 +180,19 @@ export function submissionController(bot: Bot<MyContext>) {
         if (chosen) await startSubmission(ctx, member, chosen, year, month);
     });
 
-    // the employee sends the edited file back
+    // the employee (or their manager, for them) sends the edited file back
     bot.on('message:document', async (ctx, next) => {
-        const state = ctx.session.submitReport;
-        if (!state) return next();
-        const who = await resolveSubject(ctx, state);
-        if (!who) return;
-        const member = who.subject;
-
         const doc = ctx.message.document;
-        if (!doc.file_name?.toLowerCase().endsWith('.xlsx') || (doc.file_size ?? 0) > MAX_FILE_BYTES) {
+        const pending = ctx.session.submitReport;
+        const isXlsx = !!doc.file_name?.toLowerCase().endsWith('.xlsx');
+        // without a report in progress only an .xlsx can be one: anything else belongs to another flow
+        if (!pending && !isXlsx) return next();
+        if (!isXlsx || (doc.file_size ?? 0) > MAX_FILE_BYTES) {
             await ctx.reply(t(ctx.lang, 'sub.sendXlsx'));
             return;
         }
-        const branchId = new Types.ObjectId(state.branchId);
-        if (await payrollService.isClosed(branchId, state.year, state.month)) {
-            ctx.session.submitReport = undefined;
-            await ctx.reply(t(ctx.lang, 'sub.locked', { month: monthNames(ctx.lang)[state.month - 1], year: state.year }));
-            return;
-        }
+        const actor = await memberService.getMemberByTelegramId(ctx.from.id);
+        if (!actor) return next();
 
         let buffer: Buffer;
         try {
@@ -212,12 +206,47 @@ export function submissionController(bot: Bot<MyContext>) {
             return;
         }
 
-        const parsed = await readEditedReport(buffer, `shiftwrap:${member._id}:${state.branchId}:${state.year}:${state.month}`);
+        const parsed = await readEditedReport(buffer);
         if ('error' in parsed) {
+            if (!pending) return next();   // some other spreadsheet, not a report to submit
             await ctx.reply(t(ctx.lang, parsed.error === 'wrongFile' ? 'sub.wrongFile' : 'sub.unreadable'));
             return;
         }
+
+        // the file says whose report it is; it is accepted for the current report month, or the month the bot last gave out
+        const meta = parsed.meta;
+        const openMonths = [reportMonthSeoul(), ...(pending ? [{ year: pending.year, month: pending.month }] : [])];
+        const verdict = judgeReportFile(meta, { memberId: actor._id.toString(), forMemberId: pending?.forMemberId }, openMonths);
+        if (verdict === 'otherPerson' || verdict === 'oldMonth') {
+            console.warn(`report file refused (${verdict}): sent by ${actor._id}, file ${reportMetaText(meta)}`);
+            await ctx.reply(verdict === 'oldMonth'
+                ? t(ctx.lang, 'sub.oldMonth', { month: monthNames(ctx.lang)[meta.month - 1], year: meta.year })
+                : t(ctx.lang, 'sub.wrongFile'));
+            return;
+        }
+        const state: NonNullable<MyContext['session']['submitReport']> = {
+            branchId: meta.branchId, year: meta.year, month: meta.month,
+            ...(verdict === 'onBehalf' ? { forMemberId: meta.memberId } : {}),
+        };
+        const who = await resolveSubject(ctx, state);
+        if (!who) {
+            await ctx.reply(t(ctx.lang, 'common.noPermission'));
+            return;
+        }
+        const member = who.subject;
+        const branchId = new Types.ObjectId(state.branchId);
+        if (await payrollService.isClosed(branchId, state.year, state.month)) {
+            ctx.session.submitReport = undefined;
+            await ctx.reply(t(ctx.lang, 'sub.locked', { month: monthNames(ctx.lang)[state.month - 1], year: state.year }));
+            return;
+        }
+        ctx.session.submitReport = state;
+
         const shifts = await attendanceService.getShiftsForMemberBranchAndMonth(member._id, branchId, state.year, state.month);
+        if (shifts.length === 0) {
+            await ctx.reply(t(ctx.lang, 'sub.wrongFile'));
+            return;
+        }
         const result = buildPlan(parsed.rows, shifts, state.year, state.month, member.hourlyRate);
         if ('errors' in result) {
             const list = result.errors.slice(0, MAX_LISTED_CHANGES).map(e => t(ctx.lang, e.key, { row: e.row })).join('\n');
@@ -327,45 +356,43 @@ export function submissionController(bot: Bot<MyContext>) {
             return;
         }
 
-        if (plan.changeCount > 0) {
-            // edits change pay, so a manager decides; nothing is applied until then
-            const saved = await payrollService.saveSubmission({ memberId: member._id, branchId, year, month, status: 'PENDING', plan });
-            await ctx.reply(t(ctx.lang, 'sub.sentForApproval'));
-            for (const r of await approversFor(branchId, member)) {
-                const view = approvalRequestView(r.language ?? DEFAULT_LANG, {
-                    name: member.name, branch: branchName, month, year,
-                    before: hours(plan.minutesBefore), after: hours(plan.minutesAfter),
-                    lines: plan.changeLines, subId: saved._id.toString(), revision: saved.revision,
-                });
-                await ctx.api.sendMessage(r.telegramId, view.text, { reply_markup: view.keyboard })
-                    .catch((err) => console.error(`approval request to ${r.telegramId} failed:`, err));
-            }
-            return;
-        }
-
-        await payrollService.saveSubmission({ memberId: member._id, branchId, year, month, status: 'APPROVED', plan });
-        await ctx.reply(t(ctx.lang, 'sub.submitted'));
-        await notifyApprovers(ctx, member, branchName, branchId, year, month, plan);
-        await checkReady(ctx.api, branchId, branchName, year, month);
+        // every report waits for the manager, edited or not; nothing is applied until they approve
+        const saved = await payrollService.saveSubmission({ memberId: member._id, branchId, year, month, status: 'PENDING', plan });
+        await ctx.reply(t(ctx.lang, plan.changeCount > 0 ? 'sub.sentForApproval' : 'sub.submitted'));
+        await askApprovers(ctx, member, branchName, branchId, year, month, plan, saved._id.toString(), saved.revision);
     }
 
-    // the report was handed in unchanged: managers just get to see it
-    async function notifyApprovers(ctx: MyContext, member: Member, branchName: string, branchId: Types.ObjectId, year: number, month: number, plan: ShiftPlan) {
+    // The branch's manager gets the request with Approve / Reject. An edited report lists what would change;
+    // an unchanged one comes as the report file, so they can check the hours before approving.
+    async function askApprovers(ctx: MyContext, member: Member, branchName: string, branchId: Types.ObjectId, year: number, month: number,
+        plan: ShiftPlan, subId: string, revision: number) {
         const recipients = await approversFor(branchId, member);
-        const shifts = await attendanceService.getShiftsForMemberBranchAndMonth(member._id, branchId, year, month);
-        const file = await reportService.generateReportFile(member, shifts, year, month);
+        let file: Buffer | undefined;
+        if (plan.changeCount === 0) {
+            const shifts = await attendanceService.getShiftsForMemberBranchAndMonth(member._id, branchId, year, month);
+            file = await reportService.generateReportFile(member, shifts, year, month);
+        }
 
         for (const r of recipients) {
             const lang = r.language ?? DEFAULT_LANG;
-            const caption = `${t(lang, 'sub.notice', {
-                name: member.name, branch: branchName, month: monthNames(lang)[month - 1], year, hours: hours(plan.minutesAfter),
-            })}\n${t(lang, 'sub.noChanges')}`;
-            await ctx.api.sendDocument(r.telegramId, new InputFile(file, `${member.name}_${month}_${year}.xlsx`), { caption })
-                .catch((err) => console.error(`submission notice to ${r.telegramId} failed:`, err));
+            const view = approvalRequestView(lang, {
+                name: member.name, branch: branchName, month, year,
+                before: hours(plan.minutesBefore), after: hours(plan.minutesAfter),
+                lines: plan.changeLines, subId, revision,
+            });
+            const sent = file
+                ? ctx.api.sendDocument(r.telegramId, new InputFile(file, `${member.name}_${month}_${year}.xlsx`), {
+                    caption: `${t(lang, 'sub.notice', {
+                        name: member.name, branch: branchName, month: monthNames(lang)[month - 1], year, hours: hours(plan.minutesAfter),
+                    })}\n${t(lang, 'sub.noChanges')}\n\n${t(lang, 'sub.confirmAsk')}`,
+                    reply_markup: view.keyboard,
+                })
+                : ctx.api.sendMessage(r.telegramId, view.text, { reply_markup: view.keyboard });
+            await sent.catch((err) => console.error(`approval request to ${r.telegramId} failed:`, err));
         }
     }
 
-    // a manager (not the submitter), boss or admin answers an edit request
+    // a manager (not the submitter), boss or admin approves or rejects a submitted report
     bot.callbackQuery(/^sub_(ok|no):/, async (ctx) => {
         const approve = ctx.callbackQuery.data.startsWith('sub_ok:');
         const [, subId, revision] = ctx.callbackQuery.data.split(':');
@@ -395,7 +422,13 @@ export function submissionController(bot: Bot<MyContext>) {
             }
         }
         await ctx.answerCallbackQuery();
-        await ctx.editMessageText(t(ctx.lang, approve ? 'sub.approvedDone' : 'sub.rejectedDone', { name: employee.name })).catch(() => {});
+        // an unchanged report came as a file, whose text is a caption
+        const decision = t(ctx.lang, approve ? 'sub.approvedDone' : 'sub.rejectedDone', { name: employee.name });
+        if (ctx.callbackQuery.message && 'document' in ctx.callbackQuery.message) {
+            await ctx.editMessageCaption({ caption: decision }).catch(() => {});
+        } else {
+            await ctx.editMessageText(decision).catch(() => {});
+        }
         await ctx.api.sendMessage(employee.telegramId, t(employee.language ?? DEFAULT_LANG, approve ? 'sub.approvedEmployee' : 'sub.rejectedEmployee'))
             .catch((err) => console.error(`decision notice to ${employee.telegramId} failed:`, err));
 

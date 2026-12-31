@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
 import { Types } from 'mongoose';
 import ReportService from '../models/Report.service';
-import { buildPlan, readEditedReport } from '../libs/utils/reportEdit';
+import { buildPlan, judgeReportFile, readEditedReport } from '../libs/utils/reportEdit';
 
 const memberId = new Types.ObjectId();
 const branchId = new Types.ObjectId();
 const member: any = { _id: memberId, name: 'Aziza', hourlyRate: 10000 };
-const meta = `shiftwrap:${memberId}:${branchId}:2026:9`;
+const fileMeta = { memberId: memberId.toString(), branchId: branchId.toString(), year: 2026, month: 9 };
 
 // seconds on purpose: the sheet only shows minutes, and an untouched row must still count as unchanged
 const at = (day: number, h: number, m: number) => new Date(Date.UTC(2026, 8, day, h, m, 17, 123));
@@ -38,8 +38,9 @@ async function edit(buffer: Buffer, change: (rowOfDay: (day: number, nth?: numbe
 }
 
 async function plan(buffer: Buffer) {
-    const parsed = await readEditedReport(buffer, meta);
+    const parsed = await readEditedReport(buffer);
     assert.ok('rows' in parsed);
+    assert.deepEqual(parsed.meta, fileMeta);
     return buildPlan(parsed.rows, shifts, 2026, 9, 10000);
 }
 
@@ -102,18 +103,57 @@ test('text that is not a time is rejected', async () => {
     assert.equal(result.errors[0].key, 'sub.err.badTime');
 });
 
-test('a file for another employee, branch or month is refused', async () => {
-    const result = await readEditedReport(await download(), `shiftwrap:${new Types.ObjectId()}:${branchId}:2026:9`);
-    assert.deepEqual(result, { error: 'wrongFile' });
+test('an empty day shows "-" and counts as empty, and a filled-in day counts its hours by itself', async () => {
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load((await download()) as any);
+    let day6: ExcelJS.Row | undefined;
+    workbook.worksheets[0].eachRow(row => { if (row.getCell(1).value === 6 && typeof row.getCell(2).value === 'string') day6 = row; });
+    assert.equal(day6!.getCell(3).value, '-');
+    assert.equal(day6!.getCell(4).value, '-');
+    assert.equal((day6!.getCell(5).value as any).result ?? 0, 0);   // 0, shown blank (ExcelJS reads a saved 0 back as no result)
+    assert.match((day6!.getCell(5).value as any).formula, /HOUR\(D\d+\)/);
+    // untouched, the "-" rows add nothing
+    const result = await plan(await edit(await download(), () => {}));
+    assert.ok('plan' in result);
+    assert.equal(result.plan.changeCount, 0);
+    // "-" typed over a shift's times deletes it, like clearing both cells
+    const cleared = await plan(await edit(await download(), row => { row(1).getCell(3).value = '-'; row(1).getCell(4).value = '—'; }));
+    assert.ok('plan' in cleared);
+    assert.equal(cleared.plan.deletes.length, 1);
+});
+
+test('the file says itself whose report it is', async () => {
+    const parsed = await readEditedReport(await download());
+    assert.ok('meta' in parsed);
+    assert.deepEqual(parsed.meta, fileMeta);
+});
+
+test('a spreadsheet the bot did not make is not a report file', async () => {
+    const workbook = new ExcelJS.Workbook();
+    workbook.addWorksheet('x').getCell('A1').value = 'hello';
+    assert.deepEqual(await readEditedReport(Buffer.from(await workbook.xlsx.writeBuffer())), { error: 'wrongFile' });
 });
 
 test('something that is not a spreadsheet is unreadable', async () => {
-    assert.deepEqual(await readEditedReport(Buffer.from('not a spreadsheet'), meta), { error: 'unreadable' });
+    assert.deepEqual(await readEditedReport(Buffer.from('not a spreadsheet')), { error: 'unreadable' });
+});
+
+test('a sent-back file is judged by its own id, not by the last file the bot gave out', () => {
+    const me = memberId.toString();
+    const other = new Types.ObjectId().toString();
+    const open = [{ year: 2026, month: 9 }];
+    // their own file is accepted even after they tapped another button in between
+    assert.equal(judgeReportFile(fileMeta, { memberId: me }, open), 'self');
+    // another employee's file is refused, unless their manager is submitting it for them
+    assert.equal(judgeReportFile(fileMeta, { memberId: other }, open), 'otherPerson');
+    assert.equal(judgeReportFile(fileMeta, { memberId: other, forMemberId: me }, open), 'onBehalf');
+    // a month that is no longer open is refused
+    assert.equal(judgeReportFile(fileMeta, { memberId: me }, [{ year: 2026, month: 10 }]), 'oldMonth');
 });
 
 test('new shifts need an hourly rate', async () => {
     const edited = await edit(await download(), row => { row(6).getCell(3).value = 8 / 24; row(6).getCell(4).value = 12 / 24; });
-    const parsed = await readEditedReport(edited, meta);
+    const parsed = await readEditedReport(edited);
     assert.ok('rows' in parsed);
     const result = buildPlan(parsed.rows, shifts, 2026, 9, undefined);
     assert.ok('errors' in result);
@@ -127,10 +167,10 @@ test('the file shows rounded times and the real ones next to them', async () => 
     let day10: ExcelJS.Row | undefined;
     sheet.eachRow(row => { if (row.getCell(1).value === 10 && row.getCell(6).value) day10 = row; });
     assert.ok(day10);
-    // a time cell comes back as a date on 1899-12-30, or as a day fraction
-    const minutes = (v: ExcelJS.CellValue) => v instanceof Date ? v.getUTCHours() * 60 + v.getUTCMinutes() : Math.round(Number(v) * 1440);
-    assert.equal(minutes(day10!.getCell(3).value), 9 * 60);    // From 09:00
-    assert.equal(minutes(day10!.getCell(4).value), 19 * 60);   // To 19:00
+    // plain text, so no viewer shows a date with it
+    assert.equal(day10!.getCell(3).value, '09:00');   // From, 08:47 rounded
+    assert.equal(day10!.getCell(4).value, '19:00');   // To, 19:04 rounded
+    assert.equal((day10!.getCell(5).value as any).result, 10);   // hours worked that day
     assert.equal(day10!.getCell(6).value, '08:47/19:04');
     assert.equal(sheet.getRow(3).getCell(6).value, 'Real time');
 });
@@ -149,8 +189,9 @@ test('a file downloaded before the Real time column still reads', async () => {
     await workbook.xlsx.load(edited as any);
     const sheet = workbook.worksheets[0];
     sheet.eachRow(row => { row.getCell(6).value = row.getCell(7).value; row.getCell(7).value = null; });
-    const parsed = await readEditedReport(Buffer.from(await workbook.xlsx.writeBuffer()), meta);
+    const parsed = await readEditedReport(Buffer.from(await workbook.xlsx.writeBuffer()));
     assert.ok('rows' in parsed);
+    assert.deepEqual(parsed.meta, fileMeta);
     const result = buildPlan(parsed.rows, shifts, 2026, 9, 10000);
     assert.ok('plan' in result);
     assert.equal(result.plan.changeCount, 0);

@@ -1,7 +1,8 @@
 import ExcelJS from 'exceljs';
 import { Member } from '../libs/types/member';
 import { Attendance } from '../libs/types/attendance';
-import { formatHours, roundToHour, shiftMinutes } from '../libs/utils/time';
+import { roundToHour, shiftMinutes } from '../libs/utils/time';
+import { EMPTY_TIME, reportMetaText } from '../libs/utils/reportEdit';
 
 // the file to fill in keeps its machine data in a hidden column after Real time: the file's id in row 1, each shift's id on its row
 export const META_COLUMN = 7;
@@ -83,10 +84,11 @@ class ReportService {
         }
 
         const firstDataRow = sheet.rowCount + 1;
-        // From and To show the times rounded to the hour; Real time shows when they really checked in / out
-        const timeOfDay = (d: Date) => (d.getUTCHours() * 60 + d.getUTCMinutes()) / 1440;
-        const hourOfDay = (d: Date) => timeOfDay(roundToHour(d));
+        // From and To are plain text, the time rounded to the hour ("09:00"): a time cell showed a date in some viewers.
+        // Total Hours is a plain number of whole hours. Real time shows when they really checked in / out.
         const clock = (d: Date) => `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+        const hourOfDay = (d: Date) => clock(roundToHour(d));
+        const hoursOf = (minutes: number) => minutes / 60;
         const realTime = (from: Date, to?: Date) => `${clock(from)}/${to ? clock(to) : '—'}`;
 
         for (let day = 1; day <= daysInMonth; day++) {
@@ -103,17 +105,24 @@ class ReportService {
 
                     const row = sheet.addRow([
                         day, dateForDay,
-                        from ? hourOfDay(from) : null,
-                        to ? hourOfDay(to) : null,
+                        // always text, "-" when empty: Numbers (iPhone / Mac) takes an empty cell for a date number and rewrites
+                        // the HOUR() below into a date conversion that gives 0 once a time is typed in, so that day never counted
+                        from ? hourOfDay(from) : EMPTY_TIME,
+                        to ? hourOfDay(to) : EMPTY_TIME,
                         null,
                         from ? realTime(from, to) : null,
                         shift ? String((shift as any)._id) : null,
                     ]);
                     const r = row.number;
-                    row.getCell(5).value = { formula: `IF(AND(C${r}<>"",D${r}<>""),MOD(D${r}-C${r},1),"")`, result: minutes ? minutes / 1440 : '' };
-                    row.getCell(3).numFmt = 'hh:mm';
-                    row.getCell(4).numFmt = 'hh:mm';
-                    row.getCell(5).numFmt = '[h]:mm';
+                    // the same rule as the bot: each time rounded to the nearest hour (:30 goes up), then the difference,
+                    // wrapping past midnight. HOUR/MINUTE read both a typed time and text like "09:00".
+                    const hourAt = (c: string) => `ROUND(HOUR(${c}${r})+MINUTE(${c}${r})/60,0)`;
+                    // an empty day ("-") gives 0, which the number format shows as blank
+                    row.getCell(5).value = {
+                        formula: `IF(OR(C${r}="",D${r}=""),0,IFERROR(MOD(${hourAt('D')}-${hourAt('C')},24),0))`,
+                        result: hoursOf(minutes),
+                    };
+                    row.getCell(5).numFmt = '0;-0;;@';
                     row.eachCell({ includeEmpty: true }, (cell, col) => { if (col <= 6) cell.alignment = { horizontal: 'center' }; });
                 }
                 continue;
@@ -131,7 +140,6 @@ class ReportService {
                 if (!shift.checkOut) {
                     const row = sheet.addRow([day, dateForDay, hourOfDay(from), '⚠️ No check-out', null, realTime(from)]);
                     row.eachCell(cell => cell.alignment = { horizontal: 'center' });
-                    row.getCell(3).numFmt = 'hh:mm';
                     continue;
                 }
 
@@ -139,19 +147,15 @@ class ReportService {
                 const minutes = shiftMinutes(from, to);
                 totalMinutes += minutes;
 
-                // the time of day only, like the file employees submit: a full date-time would show the date too
-                const row = sheet.addRow([day, dateForDay, hourOfDay(from), hourOfDay(to), minutes / 1440, realTime(from, to)]);
+                const row = sheet.addRow([day, dateForDay, hourOfDay(from), hourOfDay(to), hoursOf(minutes), realTime(from, to)]);
                 row.eachCell(cell => cell.alignment = { horizontal: 'center' });
-                row.getCell(3).numFmt = 'hh:mm';
-                row.getCell(4).numFmt = 'hh:mm';
-                row.getCell(5).numFmt = '[h]:mm';
             }
         }
 
         const lastDataRow = sheet.rowCount;
         sheet.addRow([]);
 
-        const addSummaryRow = (label: string, value: ExcelJS.CellValue, numFmt?: string): number => {
+        const addSummaryRow = (label: string, value: ExcelJS.CellValue): number => {
             const rowNum = sheet.rowCount + 1;
             sheet.mergeCells(`A${rowNum}:D${rowNum}`);
             const labelCell = sheet.getCell(`A${rowNum}`);
@@ -163,20 +167,17 @@ class ReportService {
             valueCell.value = value;
             valueCell.font = { bold: true };
             valueCell.alignment = { horizontal: 'center' };
-            if (numFmt) valueCell.numFmt = numFmt;
             return rowNum;
         };
 
+        // the sum of the Total Hours column, in whole hours; the file to fill in keeps it a live formula
         const hoursRow = addSummaryRow(
             'Total Worked Hours',
-            // The file to fill in keeps a live formula. The read-only report writes the total as text, "93:57":
-            // a time cell wraps at 24 hours in some viewers (93:57 showed as 21:57); text cannot be misread.
-            editable ? { formula: `SUM(E${firstDataRow}:E${lastDataRow})`, result: totalMinutes / 1440 } : formatHours(totalMinutes),
-            editable ? '[h]:mm' : undefined
+            editable ? { formula: `SUM(E${firstDataRow}:E${lastDataRow})`, result: hoursOf(totalMinutes) } : hoursOf(totalMinutes)
         );
         addSummaryRow('Wage for per hour', member.hourlyRate ?? 'N/A');
         const wage = Math.round((totalMinutes / 60) * (member.hourlyRate ?? 0));
-        addSummaryRow('Total wage', editable ? { formula: `ROUND(E${hoursRow}*24*${member.hourlyRate ?? 0},0)`, result: wage } : wage);
+        addSummaryRow('Total wage', editable ? { formula: `ROUND(E${hoursRow}*${member.hourlyRate ?? 0},0)`, result: wage } : wage);
 
         if (member.bankName && member.bankAccount) {
             addSummaryRow(member.bankName, member.bankAccount);
@@ -189,7 +190,7 @@ class ReportService {
 
         if (editable) {
             // read back by the submission flow: proves which employee, branch and month the file is for
-            sheet.getCell(1, META_COLUMN).value = `shiftwrap:${member._id}:${editable.branchId}:${year}:${month}`;
+            sheet.getCell(1, META_COLUMN).value = reportMetaText({ memberId: member._id.toString(), branchId: editable.branchId, year, month });
             sheet.getColumn(META_COLUMN).hidden = true;
         }
     }
