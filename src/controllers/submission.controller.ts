@@ -143,7 +143,10 @@ export function submissionController(bot: Bot<MyContext>) {
         if (!actor) return null;
         if (!state.forMemberId) return canSubmit(actor) ? { actor, subject: actor, onBehalf: false } : null;
         const subject = Types.ObjectId.isValid(state.forMemberId) ? await memberService.getMemberById(new Types.ObjectId(state.forMemberId)) : null;
-        if (!subject || !canSubmit(subject) || actor._id.equals(subject._id)) return null;
+        // someone removed during the month can't submit any more, so their manager submits for them and the month can close
+        const removed = subject?.status === MemberStatus.INACTIVE && subject.type === MemberType.USER;
+        const submittable = removed || canSubmit(subject);
+        if (!subject || !submittable || actor._id.equals(subject._id)) return null;
         if (!(isBossOrAdmin(actor) || isSalaryManagerOf(actor, state.branchId))) return null;
         return { actor, subject, onBehalf: true };
     }

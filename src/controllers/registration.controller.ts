@@ -42,6 +42,13 @@ export function registrationController(bot: Bot<MyContext>) {
     bot.use(async (ctx, next) => {
         if (ctx.chat?.type !== 'private' || !ctx.from) return next();
         const member = await memberService.getMemberByTelegramId(ctx.from.id);
+        // someone who was removed can only press /start, which lets them join again
+        if (member?.type === MemberType.USER && member.status === MemberStatus.INACTIVE) {
+            if ((ctx.message?.text ?? '').startsWith('/start')) return next();
+            if (ctx.callbackQuery) await ctx.answerCallbackQuery();
+            else if (ctx.message) await ctx.reply(t(ctx.lang, 'emp.removedStart'), { reply_markup: { remove_keyboard: true } });
+            return;
+        }
         if (!member || member.type !== MemberType.USER || member.status !== MemberStatus.PENDING) return next();
 
         const text = ctx.message?.text ?? '';

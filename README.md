@@ -44,6 +44,10 @@ Use a separate bot token and a separate database for development and production.
   If someone never submits, the main manager, a boss or an admin presses **Submit for {name}** in **Payroll status**:
   their recorded hours are submitted as they are (not possible while a shift has no check-out) and the employee is told.
   A manager, boss or admin can reopen a closed month from **Payroll status**.
+- **Removing someone:** in **Edit employee details**, the admin (anyone at a branch, managers too) or the branch's main manager
+  (its employees and assistants) taps **🗑 Remove employee** and confirms. They can no longer use the bot, their tablet code stops,
+  and their shifts, reports and documents stay as history. If they worked that month, the manager submits their report with
+  **Submit for {name}** in **Payroll status**. They can join again with /start: choose the branch, wait to be confirmed.
 - **Documents:** everyone who works for us (employees, managers, assistants, drivers; not bosses, admins or guest owners) adds
   in **🪪 My documents** their ID card (front and back), work permit and health check-up, each a photo or PDF with the date it is valid until.
   The files are kept on the server in `uploads/documents/`; a new upload replaces and deletes the old one.

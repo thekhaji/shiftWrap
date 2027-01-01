@@ -41,7 +41,7 @@ export function userPickerView(lang: Lang, users: Member[]) {
 }
 
 // salary = false (the branch assistant): only name and phone can be changed and pay details stay hidden
-export function userEditView(lang: Lang, user: Member, branchName: string | null, salary = true, canMoveBranch = false) {
+export function userEditView(lang: Lang, user: Member, branchName: string | null, salary = true, canMoveBranch = false, canRemove = false) {
     const keyboard = new InlineKeyboard()
         .text(t(lang, 'emp.btnName'), `edit_user:${user.telegramId},name`).row()
         .text(t(lang, 'emp.btnPhone'), `edit_user:${user.telegramId},phone`).row();
@@ -53,6 +53,7 @@ export function userEditView(lang: Lang, user: Member, branchName: string | null
     }
 
     if (canMoveBranch) keyboard.text(t(lang, 'emp.btnBranch'), `emp_mv:${user.telegramId}`).row();
+    if (canRemove) keyboard.text(t(lang, 'emp.btnRemove'), `emp_rm:${user.telegramId}`).row();
 
     const unknown = t(lang, 'common.unknown');
     if (!salary) {
@@ -107,4 +108,13 @@ export function joinRequestView(lang: Lang, member: Member, branchName: string, 
         .text(t(lang, 'reg.btnConfirm'), `reg_ok:${member.telegramId}:${branchId}`)
         .text(t(lang, 'reg.btnReject'), `reg_no:${member.telegramId}:${branchId}`);
     return { text: t(lang, 'reg.approveAsk', { name: member.name, phone: member.phone, branch: branchName }), keyboard };
+}
+
+// "Are you sure?" before someone is removed
+export function removeConfirmView(lang: Lang, user: Member, checkedIn: boolean) {
+    const keyboard = new InlineKeyboard()
+        .text(t(lang, 'emp.btnRemoveYes'), `emp_rmy:${user.telegramId}`).row()
+        .text(t(lang, 'common.cancel'), `emp_rmn:${user.telegramId}`);
+    const text = t(lang, 'emp.removeAsk', { name: user.name }) + (checkedIn ? `\n\n${t(lang, 'emp.removeCheckedIn')}` : '');
+    return { text, keyboard };
 }

@@ -100,6 +100,25 @@ class MemberService {
     }
 
     // employee changed their mind or was rejected: they pick a branch again
+    // An employee, assistant or manager leaves: no branch, no role, no tablet code, and no use of the bot until they
+    // join again. Their shifts, reports and papers stay as history. null = not someone who can be removed (any more).
+    async removeEmployee(memberId: Types.ObjectId): Promise<Member | null> {
+        return this.memberModel.findOneAndUpdate(
+            { _id: memberId, type: { $in: [MemberType.USER, MemberType.MANAGER] }, status: { $ne: MemberStatus.INACTIVE } },
+            { $set: { type: MemberType.USER, status: MemberStatus.INACTIVE }, $unset: { branchId: '', managerRole: '', panel: '', kioskCode: '' } },
+            { new: true }
+        ).lean<Member>();
+    }
+
+    // someone who was removed presses /start: they choose a branch and wait to be confirmed, like anyone new
+    async rejoin(telegramId: number): Promise<Member | null> {
+        return this.memberModel.findOneAndUpdate(
+            { telegramId, type: MemberType.USER, status: MemberStatus.INACTIVE },
+            { $set: { status: MemberStatus.PENDING }, $unset: { branchId: '' } },
+            { new: true }
+        ).lean<Member>();
+    }
+
     async clearBranch(telegramId: number): Promise<void> {
         await this.memberModel.updateOne({ telegramId }, { $unset: { branchId: '' } });
     }

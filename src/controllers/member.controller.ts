@@ -8,16 +8,18 @@ import GuestService from "../models/Guest.service";
 import { askBranch, sendPendingState } from "./registration.controller";
 import { Types } from "mongoose";
 import { ManagerRole, MemberStatus, MemberType } from "../libs/enums/member.enum";
-import { askPhoneView, mainMenuView, errorView, userEditView, userPickerView, askEditFieldDetailView, languagePickerView, employeeBranchPickerView, branchMovePickerView } from "../views/index";
+import { askPhoneView, mainMenuView, errorView, removeConfirmView, userEditView, userPickerView, askEditFieldDetailView, languagePickerView, employeeBranchPickerView, branchMovePickerView } from "../views/index";
 import { allLabels, errorText, t } from "../libs/i18n";
 import Errors, { Message } from "../libs/Errors";
 import { Member, MemberInput, MemberManagerUpdate, EditableMemberField, EDITABLE_MEMBER_FIELDS } from "../libs/types/member";
-import { hasManagerPermission, hasSalaryAccess, isAdmin, isBossOrAdmin } from "../libs/utils/permission";
+import { canRemoveMember, hasManagerPermission, hasSalaryAccess, isAdmin, isBossOrAdmin } from "../libs/utils/permission";
+import AttendanceService from "../models/Attendance.service";
 
 const memberService = new MemberService();
 const branchService = new BranchService();
 const inviteService = new InviteService();
 const guestService = new GuestService();
+const attendanceService = new AttendanceService();
 
 const MAX_NAME_LENGTH = 100;
 
@@ -72,6 +74,12 @@ export function memberController(bot: Bot<MyContext>) {
         }
 
         if (member) {
+            // someone who was removed: they choose a branch and wait to be confirmed, like anyone new
+            if (member.status === MemberStatus.INACTIVE && member.type === MemberType.USER) {
+                await memberService.rejoin(member.telegramId);
+                await askBranch(ctx);
+                return;
+            }
             if (member.status === MemberStatus.PENDING && member.type === MemberType.USER) {
                 await sendPendingState(ctx, member);
                 return;
@@ -225,8 +233,64 @@ export function memberController(bot: Bot<MyContext>) {
         if (!member || !canEditMember(actor, member)) return;
 
         const branch = member.branchId ? await branchService.getBranchById(member.branchId) : undefined;
-        const view = await userEditView(ctx.lang, member, branch?.name || null, hasSalaryAccess(actor), isAdmin(actor));
+        const view = await userEditView(ctx.lang, member, branch?.name || null, hasSalaryAccess(actor), isAdmin(actor), canRemoveMember(actor, member));
         await ctx.reply(view.text, { reply_markup: view.keyboard });
+    });
+
+    // ---------- removing someone: the button on their card, "are you sure?", then done ----------
+
+    // who is removed, re-checked on every tap: callback data is client-controlled
+    async function removalTarget(ctx: MyContext, prefix: string) {
+        const actor = await memberService.getMemberByTelegramId(ctx.from!.id);
+        const target = await memberService.getMemberByTelegramId(Number(ctx.callbackQuery!.data!.slice(prefix.length)));
+        if (!actor || !target || target.status === MemberStatus.INACTIVE || !canRemoveMember(actor, target)) {
+            await ctx.answerCallbackQuery({ text: t(ctx.lang, 'common.noPermissionShort') });
+            return null;
+        }
+        return { actor, target };
+    }
+
+    bot.callbackQuery(/^emp_rm:/, async (ctx) => {
+        const found = await removalTarget(ctx, 'emp_rm:');
+        if (!found) return;
+        await ctx.answerCallbackQuery();
+        const checkedIn = !!(await attendanceService.currentShift(found.target._id));
+        const view = removeConfirmView(ctx.lang, found.target, checkedIn);
+        await ctx.editMessageText(view.text, { reply_markup: view.keyboard }).catch(() => ctx.reply(view.text, { reply_markup: view.keyboard }));
+    });
+
+    // "no": back to their card
+    bot.callbackQuery(/^emp_rmn:/, async (ctx) => {
+        await ctx.answerCallbackQuery({ text: t(ctx.lang, 'common.cancelled') });
+        const actor = await memberService.getMemberByTelegramId(ctx.from.id);
+        const target = await memberService.getMemberByTelegramId(Number(ctx.callbackQuery.data.slice('emp_rmn:'.length)));
+        if (!actor || !target || !canEditMember(actor, target)) {
+            await ctx.editMessageReplyMarkup().catch(() => {});
+            return;
+        }
+        const branch = target.branchId ? await branchService.getBranchById(target.branchId) : undefined;
+        const view = userEditView(ctx.lang, target, branch?.name || null, hasSalaryAccess(actor), isAdmin(actor), canRemoveMember(actor, target));
+        await ctx.editMessageText(view.text, { reply_markup: view.keyboard }).catch(() => {});
+    });
+
+    bot.callbackQuery(/^emp_rmy:/, async (ctx) => {
+        const found = await removalTarget(ctx, 'emp_rmy:');
+        if (!found) return;
+        const { actor, target } = found;
+        const branch = target.branchId ? await branchService.getBranchById(target.branchId) : undefined;
+        const removed = await memberService.removeEmployee(target._id);
+        if (!removed) {
+            await ctx.answerCallbackQuery({ text: t(ctx.lang, 'reg.alreadyHandled'), show_alert: true });
+            await ctx.editMessageReplyMarkup().catch(() => {});
+            return;
+        }
+        await ctx.answerCallbackQuery();
+        console.log(`member ${target._id} (${target.name}) removed by ${actor._id}`);
+        await ctx.editMessageText(t(ctx.lang, 'emp.removed', { name: target.name })).catch(() => ctx.reply(t(ctx.lang, 'emp.removed', { name: target.name })));
+        // they are told, and their menu is taken away; /start lets them join again
+        const lang = target.language ?? ctx.lang;
+        await ctx.api.sendMessage(target.telegramId, t(lang, 'emp.removedNotice', { branch: branch?.name ?? '' }), { reply_markup: { remove_keyboard: true } })
+            .catch((err) => console.error(`removal notice to ${target.telegramId} failed:`, err.description ?? err));
     });
 
     bot.callbackQuery(/^edit_user:/, async (ctx) => {
@@ -354,7 +418,7 @@ export function memberController(bot: Bot<MyContext>) {
             await ctx.reply(t(ctx.lang, 'emp.updated'));
             const branch = updated.branchId ? await branchService.getBranchById(updated.branchId) : undefined;
             const editor = ctx.from ? await memberService.getMemberByTelegramId(ctx.from.id) : null;
-            const view = await userEditView(ctx.lang, updated, branch?.name || null, !!editor && hasSalaryAccess(editor), !!editor && isAdmin(editor));
+            const view = await userEditView(ctx.lang, updated, branch?.name || null, !!editor && hasSalaryAccess(editor), !!editor && isAdmin(editor), !!editor && canRemoveMember(editor, updated));
             await ctx.reply(view.text, { reply_markup: view.keyboard });
         } catch (err) {
             if (err instanceof Errors) {
